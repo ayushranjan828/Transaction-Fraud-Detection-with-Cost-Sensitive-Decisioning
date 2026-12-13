@@ -1,2 +1,4 @@
 myenv/
 Dataset/creditcard.csv
+__pycache__/
+.pytest_cache/
