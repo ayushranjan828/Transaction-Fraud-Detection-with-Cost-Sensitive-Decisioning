@@ -17,8 +17,10 @@ const VERDICT_TEXT = { GENUINE: "Likely genuine", SUSPICIOUS: "Suspicious", FRAU
 const GOOD_OUTCOMES = ["Fraud blocked", "Fraud caught in review", "Correct approval"];
 const BAD_OUTCOMES = ["Missed fraud", "False decline"];
 
+const VIEWS = ["overview", "analyzer", "performance", "costs", "explain", "monitoring"];
 const state = {
-  view: "analyzer",
+  view: "overview",
+  sub: { analyzer: "analyze", monitoring: "drift" },   // active sub-tab per page
   info: null,          // /model-info
   policy: null,        // {fp, rv, useReview, minFn}
   current: null,       // explanation shown in the analyzer
@@ -27,6 +29,17 @@ const state = {
   page: 0,
   lastCount: -1,
 };
+
+function setBusy(btn, busy, label) {
+  btn.disabled = busy;
+  btn.classList.toggle("busy", busy);
+  const span = btn.querySelector("span");
+  if (span) span.textContent = label; else btn.textContent = label;
+}
+
+function outcomeTone(o) {
+  return GOOD_OUTCOMES.includes(o) ? "good" : BAD_OUTCOMES.includes(o) ? "bad" : "meh";
+}
 
 async function api(path, options = {}) {
   const res = await fetch(API + path, { headers: { "Content-Type": "application/json" }, ...options });
@@ -41,19 +54,47 @@ async function api(path, options = {}) {
 }
 
 // ======================= navigation =======================
-function show(view) {
+function show(view, sub) {
+  if (!VIEWS.includes(view)) view = "overview";
   state.view = view;
+  if (sub && state.sub[view] && document.querySelector(`.subtabs[data-group="${view}"] [data-sub="${sub}"]`)) state.sub[view] = sub;
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
-  if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
-  refreshView(true).catch(console.error);
+  for (const [group, active] of Object.entries(state.sub)) {
+    document.querySelectorAll(`.subtabs[data-group="${group}"] button`).forEach((b) => b.classList.toggle("active", b.dataset.sub === active));
+    document.querySelectorAll(`.subview[data-group="${group}"]`).forEach((v) => v.classList.toggle("active", v.dataset.sub === active));
+  }
+  const hash = state.sub[view] ? `#${view}/${state.sub[view]}` : `#${view}`;
+  if (location.hash !== hash) history.replaceState(null, "", hash);
+  window.scrollTo({ top: 0 });
+  refreshView(true).catch(showPageError);
+}
+
+function showPageError(e) {
+  console.error(e);
+  const section = document.getElementById(`view-${state.view}`);
+  let box = section.querySelector(":scope > .page-error");
+  if (!box) {
+    box = document.createElement("p");
+    box.className = "error page-error";
+    section.querySelector(".page-head").after(box);
+  }
+  box.textContent = e.message || String(e);
+  box.hidden = false;
 }
 
 async function refreshView(force = false) {
-  if (state.view === "dashboard") await refreshDashboard(force);
-  else if (state.view === "transactions") await refreshTransactions();
-  else if (state.view === "model") renderModel();
-  else if (state.view === "analyzer" && state.current) renderPolicyMap("r-policy-map", state.current);
+  document.querySelectorAll(".page-error").forEach((b) => (b.hidden = true));
+  const v = state.view, sub = state.sub[v];
+  if (v === "overview") await Pages.overview();
+  else if (v === "analyzer" && sub === "history") await refreshTransactions();
+  else if (v === "analyzer" && state.current) renderPolicyMap("r-policy-map", state.current);
+  else if (v === "performance") await Pages.performance();
+  else if (v === "costs") { renderModel(); await Pages.costs(); }
+  else if (v === "explain") await Pages.explain();
+  else if (v === "monitoring" && sub === "drift") await Pages.drift();
+  else if (v === "monitoring" && sub === "live") { await refreshDashboard(force); await Pages.live(); }
+  else if (v === "monitoring" && sub === "versions") { renderModel(); await Pages.versions(); }
 }
 
 // ======================= analyzer: form =======================
@@ -121,8 +162,7 @@ async function onSubmit(e) {
   e.preventDefault();
   const btn = $("submit-btn");
   showFormError("");
-  btn.disabled = true;
-  btn.textContent = "Analyzing…";
+  setBusy(btn, true, "Analyzing…");
   try {
     const result = await api("/predict", { method: "POST", body: JSON.stringify(readForm()) });
     await openTransaction(result.transaction_id, false);
@@ -130,8 +170,7 @@ async function onSubmit(e) {
   } catch (ex) {
     showFormError(ex.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = "Analyze transaction";
+    setBusy(btn, false, "Analyze transaction");
   }
 }
 
@@ -164,7 +203,7 @@ async function loadRandom(label) {
 async function openTransaction(id, switchView = true) {
   const exp = await api(`/explain/${encodeURIComponent(id)}?top_n=12`);
   state.current = exp;
-  if (switchView) show("analyzer");
+  if (switchView) show("analyzer", "analyze");
   renderResult(exp);
 }
 
@@ -184,7 +223,20 @@ function renderResult(exp) {
   badge.className = `action-badge ${exp.decision}`;
   badge.innerHTML = `${ICON[exp.decision]} ${exp.decision}`;
   $("v-margin").textContent = basis.runner_up ? `${fmt(basis.margin, 4)} cheaper than ${basis.runner_up}` : "";
-  $("v-prob").textContent = pct(exp.fraud_probability);
+  const R = 40, C = 2 * Math.PI * R, shown = Math.min(Math.max(exp.fraud_probability, 0.012), 1);
+  $("v-gauge").innerHTML = `
+    <svg viewBox="0 0 96 96" aria-hidden="true">
+      <circle class="track" cx="48" cy="48" r="${R}" fill="none" stroke-width="8"/>
+      <circle class="arc" cx="48" cy="48" r="${R}" fill="none" stroke-width="8" stroke-linecap="round"
+        stroke-dasharray="${C}" stroke-dashoffset="${C}"/>
+    </svg>
+    <div class="val"><b>${pct(exp.fraud_probability, exp.fraud_probability >= 0.995 || exp.fraud_probability < 0.001 ? 2 : 1)}</b><small>fraud risk</small></div>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const arc = $("v-gauge").querySelector(".arc");
+    if (arc) arc.style.strokeDashoffset = C * (1 - shown);
+  }));
+  $("v-prob").textContent = exp.risk_level.charAt(0) + exp.risk_level.slice(1).toLowerCase();
+  $("v-prob").title = `Fraud probability ${pct(exp.fraud_probability)}`;
   $("v-amount").textContent = fmt(exp.amount);
   $("v-cost").textContent = fmt(exp.expected_costs[exp.decision], 4);
   $("v-id").textContent = exp.transaction_id;
@@ -192,8 +244,8 @@ function renderResult(exp) {
 
   const out = $("v-outcome");
   if (exp.outcome) {
-    const good = GOOD_OUTCOMES.includes(exp.outcome), bad = BAD_OUTCOMES.includes(exp.outcome);
-    out.className = `outcome ${good ? "good" : bad ? "bad" : "meh"}`;
+    const tone = outcomeTone(exp.outcome), good = tone === "good", bad = tone === "bad";
+    out.className = `outcome ${tone}`;
     out.innerHTML = `${good ? "&#10003;" : bad ? "&#10005;" : "!"} Known outcome: ${exp.actual_class ? "Fraud" : "Genuine"} → <b>${esc(exp.outcome)}</b>`;
     out.hidden = false;
   } else out.hidden = true;
@@ -216,7 +268,7 @@ function renderResult(exp) {
   };
   $("r-costs").innerHTML = ACTIONS.filter((a) => a in costs)
     .map((a) => `
-      <div class="cost-row ${a === exp.decision ? "chosen" : ""}" title="${esc(formula[a])}">
+      <div class="cost-row ${a} ${a === exp.decision ? "chosen" : ""}" title="${esc(formula[a])}">
         <span><span class="action-tag ${a}">${ICON[a]} ${a}</span></span>
         <div class="track"><div class="fill" style="width:${(costs[a] / max) * 100}%"></div></div>
         <span class="num">${fmt(costs[a], 4)}</span>
@@ -224,20 +276,7 @@ function renderResult(exp) {
   $("r-reasons").innerHTML = basis.reasons.map((r) => `<li>${esc(r)}</li>`).join("");
 
   // SHAP factors
-  const maxAbs = Math.max(...exp.factors.map((f) => Math.abs(f.contribution)), 1e-9);
-  $("r-factors").innerHTML = exp.factors.map((f) => {
-    const w = (Math.abs(f.contribution) / maxAbs) * 40;
-    const up = f.contribution > 0;
-    const val = `${up ? "+" : "−"}${Math.abs(f.contribution).toFixed(2)}`;
-    return `
-      <div class="factor" title="${esc(f.feature)} = ${f.value} · SHAP ${f.contribution.toFixed(4)} (${f.effect})">
-        <span class="name">${esc(f.description)}<small>${esc(f.feature)} = ${fmt(f.value, 3)}</small></span>
-        <div class="diverge">
-          <div class="seg ${up ? "up" : "down"}" style="width:${w}%"></div>
-          <span class="val" style="${up ? "left" : "right"}:calc(50% + ${w}% + 6px)">${val}</span>
-        </div>
-      </div>`;
-  }).join("");
+  $("r-factors").innerHTML = factorsHtml(exp.factors);
 
   // Context
   const c = exp.context;
@@ -252,13 +291,33 @@ function renderResult(exp) {
   renderPolicyMap("r-policy-map", exp);
 }
 
+function factorsHtml(factors) {
+  const maxAbs = Math.max(...factors.map((f) => Math.abs(f.contribution)), 1e-9);
+  return factors.map((f) => {
+    const w = (Math.abs(f.contribution) / maxAbs) * 40;
+    const up = f.contribution > 0;
+    const val = `${up ? "+" : "−"}${Math.abs(f.contribution).toFixed(2)}`;
+    return `
+      <div class="factor" title="${esc(f.feature)} = ${f.value} · SHAP ${f.contribution.toFixed(4)} (${f.effect})">
+        <span class="name"><span>${esc(f.description)}</span><small>${esc(f.feature)} = ${fmt(f.value, 3)}</small></span>
+        <div class="diverge">
+          <div class="seg ${up ? "up" : "down"}" style="width:${w}%"></div>
+          <span class="val" style="${up ? "left" : "right"}:calc(50% + ${w}% + 6px)">${val}</span>
+        </div>
+      </div>`;
+  }).join("");
+}
+
 function renderZoneStrip(exp) {
   const zones = exp.decision_basis.zones;
   const pos = (p) => Charts.pPos(p) * 100;
   $("zone-strip").innerHTML = zones.map((z) => {
     const w = pos(z.p_to) - pos(z.p_from);
     return `<div class="zone ${z.action}" style="width:${w}%" title="${z.action}: ${pct(z.p_from)} – ${pct(z.p_to)}">${w > 9 ? `${ICON[z.action]} ${z.action}` : ""}</div>`;
-  }).join("") + `<div class="marker" style="left:${pos(exp.fraud_probability)}%"><span>${pct(exp.fraud_probability)}</span></div>`;
+  }).join("") + (() => {
+    const x = pos(exp.fraud_probability), edge = x > 92 ? "edge-r" : x < 8 ? "edge-l" : "";
+    return `<div class="marker ${edge}" style="left:${x}%"><span>${pct(exp.fraud_probability)}</span></div>`;
+  })();
   $("zone-axis").innerHTML = Charts.P_TICKS.map((p) => `<span style="left:${pos(p)}%">${Charts.pctLabel(p)}</span>`).join("");
   $("zone-text").textContent = `For an amount of ${fmt(exp.amount)}: ` + zones.map((z, i) =>
     i === 0 ? `${z.action} below ${pct(z.p_to)}` : i === zones.length - 1 ? `${z.action} from ${pct(z.p_from)}` : `${z.action} from ${pct(z.p_from)} to ${pct(z.p_to)}`
@@ -286,22 +345,32 @@ async function refreshDashboard(force = false) {
   const kpis = [
     ["Transactions scored", a.count.toLocaleString(), `${a.verdicts.GENUINE.toLocaleString()} look genuine`],
     ["Flagged for action", flagged.toLocaleString(), `${pct(flagged / a.count, 1)} · ${a.decisions.BLOCK} blocked, ${a.decisions.REVIEW} reviewed`],
-    ["Fraud verdicts", a.verdicts.FRAUD.toLocaleString(), `+${a.verdicts.SUSPICIOUS} suspicious`],
+    ["Fraud verdicts", a.verdicts.FRAUD.toLocaleString(), `+${a.verdicts.SUSPICIOUS} suspicious`, "bad"],
     ["Amount blocked", fmt(a.amounts.BLOCK), `+${fmt(a.amounts.REVIEW)} sent to review`],
-    ["Expected cost saved", fmt(saved), s["Approve everything"] ? `${pct(saved / s["Approve everything"], 1)} less than approving all` : ""],
+    ["Expected cost saved", fmt(saved), s["Approve everything"] ? `${pct(saved / s["Approve everything"], 1)} less than approving all` : "", "accent"],
     ["Average latency", `${fmt(m.latency_ms.avg, 1)} ms`, `p95 ${fmt(m.latency_ms.p95, 1)} ms`],
   ];
-  $("kpis").innerHTML = kpis.map(([l, v, h]) => `<div class="kpi"><span class="label">${l}</span><span class="value">${v}</span><span class="hint muted">${h}</span></div>`).join("");
+  $("kpis").innerHTML = kpiHtml(kpis);
 
-  Charts.hbars($("c-mix"), ACTIONS.map((act) => ({
-    label: act, value: a.decisions[act], color: Charts.COLORS[act],
-    display: `${a.decisions[act].toLocaleString()} · ${pct(a.decisions[act] / a.count, 1)}`,
-    tip: `<b>${act}</b>${Charts.ttRow("Transactions", a.decisions[act].toLocaleString())}${Charts.ttRow("Amount", fmt(a.amounts[act]))}`,
-  })), { labelWidth: 90 });
+  const share = (act) => a.decisions[act] / a.count;
+  $("c-mix").innerHTML = `
+    <div class="mixbar">${ACTIONS.filter((act) => a.decisions[act] > 0).map((act) =>
+      `<i class="${act}" style="flex:${a.decisions[act]}" data-act="${act}"></i>`).join("")}</div>
+    <div class="mixrows">${ACTIONS.map((act) => `
+      <div class="mixrow">
+        <span><span class="action-tag ${act}">${ICON[act]} ${act}</span></span>
+        <span class="n">${a.decisions[act].toLocaleString()}<small>${pct(share(act), 1)}</small></span>
+        <span class="amt">${fmt(a.amounts[act])}<small>amount</small></span>
+      </div>`).join("")}</div>`;
+  $("c-mix").querySelectorAll(".mixbar i").forEach((seg) => {
+    const act = seg.dataset.act;
+    seg.addEventListener("mousemove", (e) => Charts.showTip(`<b>${act}</b>${Charts.ttRow("Transactions", a.decisions[act].toLocaleString(), Charts.COLORS[act])}${Charts.ttRow("Share", pct(share(act), 1))}${Charts.ttRow("Amount", fmt(a.amounts[act]))}`, e));
+    seg.addEventListener("mouseleave", Charts.hideTip);
+  });
 
   const strat = Object.entries(s).sort((x, y) => x[1] - y[1]);
   Charts.hbars($("c-strategy"), strat.map(([k, v]) => ({
-    label: k, value: v, display: fmt(v), color: k === "Cost-sensitive engine" ? "#2160ad" : "#a9b4c4",
+    label: k, value: v, display: fmt(v), color: k === "Cost-sensitive engine" ? Charts.css("--accent") : Charts.css("--neutral-bar"),
     tip: `<b>${esc(k)}</b>${Charts.ttRow("Total expected cost", fmt(v))}${Charts.ttRow("vs engine", (v - s["Cost-sensitive engine"] >= 0 ? "+" : "") + fmt(v - s["Cost-sensitive engine"]))}`,
   })), { labelWidth: 250 });
 
@@ -317,20 +386,19 @@ async function refreshDashboard(force = false) {
   Charts.stacked($("c-hourly"), { categories: Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0")), series: series(a.hourly), height: 220 });
 
   Charts.hbars($("c-drivers"), a.top_drivers.map((d) => ({
-    label: d.description, value: d.mean_abs, display: d.mean_abs.toFixed(3), color: "#257de0",
+    label: d.description, value: d.mean_abs, display: d.mean_abs.toFixed(3), color: Charts.css("--lower"),
     tip: `<b>${esc(d.description)}</b>${Charts.ttRow("Feature", d.feature)}${Charts.ttRow("Mean |SHAP|", d.mean_abs.toFixed(4))}${Charts.ttRow("Avg push on flagged txns", (d.flagged_mean >= 0 ? "+" : "") + d.flagged_mean.toFixed(3))}`,
   })), { labelWidth: 230, rowH: 26 });
 
   $("c-alerts").innerHTML = `<div class="alerts">${a.top_alerts.map((t) => `
     <div class="alert" data-id="${esc(t.transaction_id)}">
-      <span class="mono">${esc(t.transaction_id)}${t.outcome ? ` <small class="muted">· ${esc(t.outcome)}</small>` : ""}</span>
-      <span class="num">${fmt(t.amount)}</span>
-      <span class="num"><b>${pct(t.fraud_probability)}</b></span>
+      <span class="id"><span class="mono">${esc(t.transaction_id)}</span>${t.outcome ? `<small>${esc(t.outcome)}</small>` : ""}</span>
+      <span class="num muted">${fmt(t.amount)}</span>
+      <span class="num prob">${pct(t.fraud_probability)}</span>
       <span class="action-tag ${t.decision}">${ICON[t.decision]} ${t.decision}</span>
     </div>`).join("")}</div>`;
   $("c-alerts").querySelectorAll(".alert").forEach((d) => (d.onclick = () => openTransaction(d.dataset.id)));
 
-  renderWhatIf();
 }
 
 function renderGroundTruth(gt) {
@@ -345,95 +413,45 @@ function renderGroundTruth(gt) {
     ["Realized cost", fmt(gt.realized_cost), `vs ${fmt(gt.realized_cost_if_approve_all)} approving all`],
     ["Realized savings", fmt(gt.realized_savings), `Review rate ${pct(gt.review_rate, 1)}`],
   ];
-  $("gt-kpis").innerHTML = k.map(([l, v, h]) => `<div class="kpi"><span class="label">${l}</span><span class="value">${v}</span><span class="hint muted">${h}</span></div>`).join("");
+  k[0][3] = "good"; k[2][3] = gt.false_decline_rate > 0.01 ? "bad" : "good"; k[5][3] = "accent";
+  $("gt-kpis").innerHTML = kpiHtml(k);
+  $("gt-matrix").innerHTML = policyMatrixHtml(gt.matrix);
+}
+
+/** Actual class (Fraud / Genuine) x action table, toned by whether the outcome is good. */
+function policyMatrixHtml(matrix) {
   const tone = { Fraud: { APPROVE: "bad", REVIEW: "good", BLOCK: "good" }, Genuine: { APPROVE: "good", REVIEW: "meh", BLOCK: "bad" } };
-  const bg = { good: "var(--approve-soft)", bad: "var(--block-soft)", meh: "var(--review-soft)" };
   const name = { Fraud: { APPROVE: "Missed", REVIEW: "Caught", BLOCK: "Blocked" }, Genuine: { APPROVE: "Correct", REVIEW: "Extra review", BLOCK: "False decline" } };
-  $("gt-matrix").innerHTML = `<table class="matrix"><thead><tr><th></th>${ACTIONS.map((a) => `<th><span class="action-tag ${a}">${ICON[a]} ${a}</span></th>`).join("")}</tr></thead>
+  return `<table class="matrix"><thead><tr><th></th>${ACTIONS.map((a) => `<th><span class="action-tag ${a}">${ICON[a]} ${a}</span></th>`).join("")}</tr></thead>
     <tbody>${["Fraud", "Genuine"].map((row) => `<tr><th class="rowh">Actual ${row.toLowerCase()}</th>${ACTIONS.map((a) =>
-      `<td style="background:${bg[tone[row][a]]}"><b>${gt.matrix[row][a].toLocaleString()}</b><small>${name[row][a]}</small></td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      `<td class="${tone[row][a]}"><b>${matrix[row][a].toLocaleString()}</b><small>${name[row][a]}</small></td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
-// ---------- policy what-if ----------
-function initWhatIf() {
-  if (state.whatIfReady || !state.policy) return;
-  state.whatIfReady = true;
-  const p = state.policy;
-  $("wf-fp").value = p.fp;
-  $("wf-rv").value = p.rv;
-  $("wf-use-review").checked = p.useReview;
-  ["wf-fp", "wf-rv", "wf-use-review"].forEach((id) => $(id).addEventListener("input", renderWhatIf));
-  $("wf-reset").onclick = () => { initWhatIfValues(); renderWhatIf(); };
-}
-function initWhatIfValues() {
-  $("wf-fp").value = state.policy.fp;
-  $("wf-rv").value = state.policy.rv;
-  $("wf-use-review").checked = state.policy.useReview;
-}
-
-function evaluatePolicy(policy, txns) {
-  const r = { APPROVE: 0, REVIEW: 0, BLOCK: 0, expected: 0, labelled: 0, frauds: 0, caught: 0, falseDeclines: 0, realized: 0 };
-  for (const t of txns) {
-    const { action, costs } = Charts.decide(t.fraud_probability, t.amount, policy);
-    r[action]++;
-    r.expected += costs[action];
-    if (t.actual_class === null || t.actual_class === undefined) continue;
-    r.labelled++;
-    if (t.actual_class === 1) {
-      r.frauds++;
-      if (action !== "APPROVE") r.caught++;
-      else r.realized += Math.max(t.amount, policy.minFn);
-    } else if (action === "BLOCK") { r.falseDeclines++; r.realized += policy.fp; }
-    if (action === "REVIEW") r.realized += policy.rv;
-  }
-  return r;
-}
-
-function renderWhatIf() {
-  if (!state.policy || !state.txns.length) return;
-  const wf = { ...state.policy, fp: +$("wf-fp").value, rv: +$("wf-rv").value, useReview: $("wf-use-review").checked };
-  $("wf-fp-out").textContent = fmt(wf.fp);
-  $("wf-rv-out").textContent = fmt(wf.rv);
-  const live = evaluatePolicy(state.policy, state.txns), alt = evaluatePolicy(wf, state.txns);
-  // lower is better for costs/declines; higher is better for frauds caught
-  const rows = [
-    ["Approved", "APPROVE", null], ["Sent to review", "REVIEW", null], ["Blocked", "BLOCK", null],
-    ["Expected cost (under each policy's own costs)", "expected", "low", 2],
-  ];
-  if (live.labelled) {
-    rows.push(["Frauds caught", "caught", "high"], ["False declines", "falseDeclines", "low"], ["Realized cost", "realized", "low", 2]);
-  }
-  const cell = (v, d) => (d ? fmt(v, d) : v.toLocaleString());
-  $("wf-result").innerHTML = `<table><thead><tr><th>Measure</th><th class="num">Live policy</th><th class="num">What-if</th><th class="num">Change</th></tr></thead><tbody>
-    ${rows.map(([label, key, better, d]) => {
-      const diff = alt[key] - live[key];
-      const cls = !better || Math.abs(diff) < 1e-9 ? "" : (better === "low") === diff < 0 ? "delta-good" : "delta-bad";
-      return `<tr><td>${label}</td><td class="num">${cell(live[key], d)}</td><td class="num">${cell(alt[key], d)}</td>
-        <td class="num ${cls}">${Math.abs(diff) < 1e-9 ? "–" : (diff > 0 ? "+" : "−") + cell(Math.abs(diff), d)}</td></tr>`;
-    }).join("")}</tbody></table>
-    <p class="muted small">${live.labelled ? `Realized cost uses the ${live.labelled.toLocaleString()} transactions with a known outcome, priced with the what-if costs for the what-if column.` : "Run a replay of real test data to also compare frauds caught, false declines and realized cost."}</p>`;
+function kpiHtml(items) {
+  return items.map(([l, v, h, tone]) =>
+    `<div class="kpi ${tone || ""}"><span class="label">${l}</span><span class="value">${v}</span><span class="hint muted" title="${esc(h)}">${h}</span></div>`).join("");
 }
 
 async function runReplay(e) {
   e.preventDefault();
   const f = e.target, btn = $("replay-btn"), msg = $("replay-msg");
-  btn.disabled = true;
-  btn.textContent = "Replaying…";
+  setBusy(btn, true, "Replaying…");
   msg.hidden = true;
   const t0 = performance.now();
   try {
     const r = await api("/simulate", { method: "POST", body: JSON.stringify({ n: +f.n.value, fraud_share: +f.fraud_share.value }) });
-    msg.className = "muted small";
+    msg.className = "error muted";
     msg.textContent = `Replayed ${r.scored.toLocaleString()} real test-period transactions (${r.frauds} known frauds) in ${((performance.now() - t0) / 1000).toFixed(1)} s: ${r.decisions.APPROVE} approved, ${r.decisions.REVIEW} reviewed, ${r.decisions.BLOCK} blocked.`;
     msg.hidden = false;
+    Pages.invalidateLive();
     await refreshDashboard(true);
+    await Pages.live();
   } catch (ex) {
     msg.className = "error";
     msg.textContent = ex.message;
     msg.hidden = false;
   } finally {
-    btn.disabled = false;
-    btn.textContent = "Run replay";
+    setBusy(btn, false, "Run replay");
   }
 }
 
@@ -446,6 +464,7 @@ async function resetAll() {
   $("result").hidden = true;
   $("result-empty").hidden = false;
   $("replay-msg").hidden = true;
+  Pages.invalidateLive();
   await refreshView(true);
 }
 
@@ -475,7 +494,7 @@ function renderTable() {
   const rows = filteredTxns(), per = 50;
   const pages = Math.max(1, Math.ceil(rows.length / per));
   state.page = Math.min(state.page, pages - 1);
-  $("tx-count").textContent = `${rows.length.toLocaleString()} of ${state.txns.length.toLocaleString()}`;
+  $("tx-count").textContent = rows.length === state.txns.length ? state.txns.length.toLocaleString() : `${rows.length.toLocaleString()} of ${state.txns.length.toLocaleString()}`;
   $("tx-page").textContent = `Page ${state.page + 1} of ${pages}`;
   $("tx-prev").disabled = state.page === 0;
   $("tx-next").disabled = state.page >= pages - 1;
@@ -486,17 +505,17 @@ function renderTable() {
   const slice = rows.slice(state.page * per, state.page * per + per);
   $("tx-body").innerHTML = slice.length ? slice.map((t) => `
     <tr data-id="${esc(t.transaction_id)}">
-      <td class="mono">${esc(t.transaction_id)}</td>
-      <td class="num">${fmt(t.time, 0)}</td>
+      <td class="id">${esc(t.transaction_id)}</td>
+      <td class="num muted">${fmt(t.time, 0)}</td>
       <td class="num">${fmt(t.amount)}</td>
-      <td class="num">${pct(t.fraud_probability)}</td>
+      <td class="num prob ${t.verdict === "FRAUD" ? "hi" : t.verdict === "SUSPICIOUS" ? "mid" : ""}">${pct(t.fraud_probability)}</td>
       <td><span class="verdict-tag ${t.verdict}">${VERDICT_TEXT[t.verdict]}</span></td>
       <td><span class="action-tag ${t.decision}">${ICON[t.decision]} ${t.decision}</span></td>
       <td class="num">${fmt(t.expected_cost, 4)}</td>
-      <td>${t.outcome ? esc(t.outcome) : `<span class="muted">–</span>`}</td>
-      <td class="muted">${esc(t.source)}</td>
-      <td class="num">${fmt(t.latency_ms, 1)} ms</td>
-    </tr>`).join("") : `<tr><td colspan="10" class="muted">No transactions match.</td></tr>`;
+      <td>${t.outcome ? `<span class="out ${outcomeTone(t.outcome)}">${esc(t.outcome)}</span>` : `<span class="muted">–</span>`}</td>
+      <td><span class="src">${esc(t.source)}</span></td>
+      <td class="num muted">${fmt(t.latency_ms, 1)} ms</td>
+    </tr>`).join("") : `<tr><td colspan="10" class="muted" style="text-align:center;padding:40px">No transactions match these filters.</td></tr>`;
   $("tx-body").querySelectorAll("tr[data-id]").forEach((tr) => (tr.onclick = () => openTransaction(tr.dataset.id).catch((e) => alert(e.message))));
 }
 
@@ -546,6 +565,20 @@ async function loadModelInfo() {
   if (!state.info.dataset_available) $("replay-btn").title = "Dataset/creditcard.csv not found on the server";
 }
 
+// ======================= theme =======================
+function applyThemeLabel() {
+  $("theme-label").textContent = document.documentElement.dataset.theme === "dark" ? "Light mode" : "Dark mode";
+}
+function toggleTheme() {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem("theme", next);
+  applyThemeLabel();
+  // charts read their colours from CSS variables at draw time, so redraw
+  if (state.view === "analyzer" && state.current) renderResult(state.current);
+  refreshView(true).catch(() => {});
+}
+
 // ======================= health & init =======================
 async function checkHealth() {
   try {
@@ -562,6 +595,8 @@ async function checkHealth() {
 
 async function init() {
   buildVGrid();
+  applyThemeLabel();
+  $("theme-toggle").onclick = toggleTheme;
   $("txn-form").addEventListener("submit", onSubmit);
   $("txn-form").addEventListener("input", updateHints);
   $("clear-btn").onclick = () => { $("txn-form").reset(); showFormError(""); updateHints(); };
@@ -569,6 +604,8 @@ async function init() {
   $("csv-row").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); parseCsvRow(); } });
   document.querySelectorAll("[data-random]").forEach((b) => (b.onclick = () => loadRandom(b.dataset.random)));
   document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => show(b.dataset.view)));
+  document.querySelectorAll(".subtabs button").forEach((b) => (b.onclick = () => show(b.closest(".subtabs").dataset.group, b.dataset.sub)));
+  Pages.init();
   $("replay-form").addEventListener("submit", runReplay);
   $("reset-btn").onclick = () => resetAll().catch((e) => alert(e.message));
   ["tx-search", "tx-decision", "tx-verdict", "tx-outcome"].forEach((id) => $(id).addEventListener("input", () => { state.page = 0; renderTable(); }));
@@ -586,16 +623,15 @@ async function init() {
 
   if (await checkHealth()) {
     await Promise.all([loadSamples(), loadModelInfo()]);
-    initWhatIf();
   }
-  const initial = location.hash.slice(1);
-  show(["analyzer", "dashboard", "transactions", "model"].includes(initial) ? initial : "analyzer");
+  const [initial, initialSub] = location.hash.slice(1).split("/");
+  show(initial, initialSub);
   if (params.get("txn")) openTransaction(params.get("txn")).catch((e) => showFormError(e.message));   // deep link
 
   setInterval(async () => {
     if (!(await checkHealth())) return;
-    if (!state.info) { await loadModelInfo(); initWhatIf(); }
-    if (state.view === "dashboard") refreshDashboard().catch(() => {});
+    if (!state.info) await loadModelInfo();
+    if (state.view === "monitoring" && state.sub.monitoring === "live") refreshDashboard().catch(() => {});
   }, 5000);
 }
 

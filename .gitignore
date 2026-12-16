@@ -2,3 +2,9 @@ myenv/
 Dataset/creditcard.csv
 __pycache__/
 .pytest_cache/
+
+# MLflow / monitoring outputs
+mlflow.db
+mlruns/
+mlartifacts/
+monitoring/reports/

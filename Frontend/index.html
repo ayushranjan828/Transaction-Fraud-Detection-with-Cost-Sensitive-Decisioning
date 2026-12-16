@@ -3,298 +3,498 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Fraud Detection - Cost-Sensitive Decisioning</title>
+  <meta name="color-scheme" content="light dark" />
+  <title>Fraud Detection · Cost-Sensitive Decisioning</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' fill='%233b5bdb'/%3E%3Cpath d='m9 12 2 2 4-4' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <script>
+    // apply the saved / preferred theme before first paint
+    (function () {
+      var t = localStorage.getItem("theme");
+      if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="logo" aria-hidden="true">FD</div>
-      <div>
-        <h1>Transaction Fraud Detection</h1>
-        <p>XGBoost probability &rarr; cost-sensitive decision &rarr; SHAP reasons</p>
-      </div>
-    </div>
-    <nav class="tabs" role="tablist">
-      <button role="tab" data-view="analyzer" class="active">Analyzer</button>
-      <button role="tab" data-view="dashboard">Dashboard</button>
-      <button role="tab" data-view="transactions">Transactions</button>
-      <button role="tab" data-view="model">Model &amp; policy</button>
-    </nav>
-    <div class="status"><span id="status-dot" class="dot"></span><span id="status-text">Connecting…</span></div>
-  </header>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 16 10 5 10-5"/><path d="m2 12 10 5 10-5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15v2M11 10v7M15 12v5M19 6v11"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+    <symbol id="i-coins" viewBox="0 0 24 24"><ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v5c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M9 15v2c0 1.7 2.7 3 6 3s6-1.3 6-3v-5c0-1.7-2.7-3-6-3"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  </svg>
 
-  <main>
-    <!-- ======================= ANALYZER ======================= -->
-    <section class="view active" id="view-analyzer">
-      <div class="analyzer">
-        <!-- Input -->
-        <div class="card input-card">
-          <div class="card-head"><h2>Analyze a transaction</h2></div>
-
-          <div class="quickfill">
-            <span class="eyebrow">Quick fill</span>
-            <div class="chips" id="samples"></div>
-            <div class="chips" id="random-samples" hidden>
-              <button type="button" class="chip genuine" data-random="genuine">&#x21bb; Random real genuine</button>
-              <button type="button" class="chip fraud" data-random="fraud">&#x21bb; Random real fraud</button>
-            </div>
-          </div>
-
-          <form id="txn-form" autocomplete="off">
-            <div class="fields">
-              <label><span>Amount <span class="req">*</span></span>
-                <input name="Amount" type="number" step="any" min="0" required placeholder="e.g. 249.99" />
-              </label>
-              <label><span>Time (seconds) <span class="req">*</span></span>
-                <input name="Time" type="number" step="any" min="0" required placeholder="e.g. 152000" />
-                <small class="hint" id="time-hint">Seconds since the stream started</small>
-              </label>
-              <label>Transaction ID
-                <input name="transaction_id" maxlength="64" placeholder="auto-generated" />
-              </label>
-              <label>Known outcome
-                <select name="actual_class">
-                  <option value="">Unknown</option>
-                  <option value="0">Genuine</option>
-                  <option value="1">Fraud</option>
-                </select>
-                <small class="hint">Optional, only used to check the decision</small>
-              </label>
-            </div>
-
-            <details id="v-details">
-              <summary>PCA features V1–V28 <span class="muted" id="v-count">(0 of 28 filled · blank = 0)</span></summary>
-              <div class="paste">
-                <input id="csv-row" placeholder="Paste a creditcard.csv row: Time,V1,…,V28,Amount[,Class]" />
-                <button type="button" class="ghost small" id="csv-btn">Fill</button>
-              </div>
-              <div class="v-grid" id="v-grid"></div>
-            </details>
-
-            <div class="actions">
-              <button type="submit" id="submit-btn" class="primary">Analyze transaction</button>
-              <button type="button" class="ghost" id="clear-btn">Clear</button>
-            </div>
-            <p class="error" id="form-error" hidden></p>
-            <p class="fine">Each analyzed transaction joins the live stream, so later transactions see it in their
-              rolling features (velocity, last-hour averages).</p>
-          </form>
+  <div class="app">
+    <!-- ======================= SIDEBAR ======================= -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo"><svg><use href="#i-shield"/></svg></div>
+        <div>
+          <div class="brand-name">Fraud Detection</div>
+          <div class="brand-sub">Cost-sensitive decisioning</div>
         </div>
+      </div>
 
-        <!-- Result -->
-        <div class="result-col">
-          <div class="card empty-state" id="result-empty">
-            <div class="empty-icon" aria-hidden="true">&#x1F50D;</div>
-            <h3>No transaction analyzed yet</h3>
-            <p class="muted">Pick a quick-fill sample or enter an amount and time, then press <b>Analyze transaction</b>.
-              You'll see whether it looks genuine or fraudulent, which action to take, and why.</p>
+      <nav class="tabs" role="tablist" aria-label="Pages">
+        <button role="tab" data-view="overview" class="active"><svg><use href="#i-dash"/></svg><span>Overview</span></button>
+        <button role="tab" data-view="analyzer"><svg><use href="#i-scan"/></svg><span>Transaction Analyzer</span></button>
+        <button role="tab" data-view="performance"><svg><use href="#i-chart"/></svg><span>Model Performance</span></button>
+        <button role="tab" data-view="costs"><svg><use href="#i-coins"/></svg><span>Cost Analysis</span></button>
+        <button role="tab" data-view="explain"><svg><use href="#i-layers"/></svg><span>Explainability</span></button>
+        <button role="tab" data-view="monitoring"><svg><use href="#i-pulse"/></svg><span>Model Monitoring</span></button>
+      </nav>
+
+      <div class="side-foot">
+        <div class="pipeline">
+          <span>XGBoost</span><svg><use href="#i-chev"/></svg><span>Cost engine</span><svg><use href="#i-chev"/></svg><span>SHAP</span>
+        </div>
+        <div class="status"><span id="status-dot" class="dot"></span><span id="status-text">Connecting…</span></div>
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle dark mode">
+          <svg class="i-moon"><use href="#i-moon"/></svg><svg class="i-sun"><use href="#i-sun"/></svg>
+          <span id="theme-label">Dark mode</span>
+        </button>
+      </div>
+    </aside>
+
+    <main>
+      <!-- ======================= 1. OVERVIEW ======================= -->
+      <section class="view active" id="view-overview">
+        <header class="page-head">
+          <div>
+            <h1>Fraud Detection Dashboard</h1>
+            <p>Credit-card transactions scored by XGBoost; each one gets the action with the lowest expected cost.</p>
           </div>
+        </header>
+        <div class="kpis k4 hero card" id="ov-kpis"><div class="loading">Loading…</div></div>
+        <div class="kpis card" id="ov-kpis2"></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-head"><div><h2>Decisions on the test period</h2><p class="muted small">How the cost-sensitive policy handled transactions it never saw in training.</p></div></div><div id="ov-mix"></div></div>
+          <div class="card"><div class="card-head"><div><h2>Fraud rate by hour of day</h2><p class="muted small">Hour derived from Time (the recording starts at midnight). Dashed line: overall rate.</p></div></div><div class="chart" id="ov-hourly"></div></div>
+        </div>
+        <div class="card"><div class="card-head"><div><h2>How much is spent: fraud vs genuine</h2><p class="muted small">Share of each class per amount bucket (log scale).</p></div></div><div class="chart" id="ov-amount"></div></div>
+        <p class="muted small" id="ov-foot"></p>
+      </section>
 
-          <div id="result" hidden>
-            <div class="card verdict-card" id="verdict-card">
-              <div class="verdict-main">
-                <div class="verdict-icon" id="v-icon" aria-hidden="true"></div>
-                <div>
-                  <div class="eyebrow">Model verdict</div>
-                  <div class="verdict-title" id="v-title"></div>
-                  <div class="muted" id="v-sub"></div>
+      <!-- ======================= 2. TRANSACTION ANALYZER ======================= -->
+      <section class="view" id="view-analyzer">
+        <header class="page-head">
+          <div>
+            <h1>Transaction analyzer <span class="count" id="tx-count"></span></h1>
+            <p>Score one transaction: fraud probability, the cheapest action, and the reasons behind it.</p>
+          </div>
+        </header>
+        <div class="subtabs" data-group="analyzer">
+          <button type="button" data-sub="analyze" class="active">Analyze</button>
+          <button type="button" data-sub="history">Scored transactions</button>
+        </div>
+        <div class="subview active" data-group="analyzer" data-sub="analyze">
+          <div class="analyzer">
+            <!-- Input -->
+            <div class="card input-card">
+              <div class="card-head"><h2>New transaction</h2></div>
+
+              <div class="quickfill">
+                <span class="eyebrow">Quick fill · real test-period transactions</span>
+                <div class="chips" id="samples"></div>
+                <div class="chips" id="random-samples" hidden>
+                  <button type="button" class="chip genuine" data-random="genuine"><svg><use href="#i-reset"/></svg>Random genuine</button>
+                  <button type="button" class="chip fraud" data-random="fraud"><svg><use href="#i-reset"/></svg>Random fraud</button>
                 </div>
               </div>
-              <div class="verdict-side">
-                <div class="eyebrow">Recommended action</div>
-                <div class="action-badge" id="v-action"></div>
-                <div class="muted small" id="v-margin"></div>
-              </div>
-              <div class="verdict-stats">
-                <div><span class="eyebrow">Fraud probability</span><strong id="v-prob"></strong></div>
-                <div><span class="eyebrow">Amount</span><strong id="v-amount"></strong></div>
-                <div><span class="eyebrow">Expected cost</span><strong id="v-cost"></strong></div>
-                <div><span class="eyebrow">Transaction</span><strong class="mono" id="v-id"></strong></div>
-              </div>
-              <div class="outcome" id="v-outcome" hidden></div>
-              <div class="warn" id="v-defaulted" hidden></div>
+
+              <form id="txn-form" autocomplete="off">
+                <div class="fields">
+                  <label><span>Amount <span class="req">*</span></span>
+                    <input name="Amount" type="number" step="any" min="0" required placeholder="249.99" />
+                  </label>
+                  <label><span>Time (seconds) <span class="req">*</span></span>
+                    <input name="Time" type="number" step="any" min="0" required placeholder="152000" />
+                    <small class="hint" id="time-hint">Seconds since the stream started</small>
+                  </label>
+                  <label>Transaction ID
+                    <input name="transaction_id" maxlength="64" placeholder="Auto-generated" />
+                  </label>
+                  <label>Known outcome
+                    <select name="actual_class">
+                      <option value="">Unknown</option>
+                      <option value="0">Genuine</option>
+                      <option value="1">Fraud</option>
+                    </select>
+                    <small class="hint">Optional · only used to grade the decision</small>
+                  </label>
+                </div>
+
+                <details id="v-details">
+                  <summary><span>PCA features V1–V28</span> <span class="muted" id="v-count">(0 of 28 filled · blank = 0)</span></summary>
+                  <div class="paste">
+                    <input id="csv-row" placeholder="Paste a creditcard.csv row: Time,V1,…,V28,Amount[,Class]" />
+                    <button type="button" class="ghost small" id="csv-btn">Fill</button>
+                  </div>
+                  <div class="v-grid" id="v-grid"></div>
+                </details>
+
+                <div class="actions">
+                  <button type="submit" id="submit-btn" class="primary"><svg><use href="#i-bolt"/></svg><span>Analyze transaction</span></button>
+                  <button type="button" class="ghost" id="clear-btn">Clear</button>
+                </div>
+                <p class="error" id="form-error" hidden></p>
+                <p class="fine">Each analyzed transaction joins the live stream, so later ones see it in their rolling
+                  features (velocity, last-hour averages).</p>
+              </form>
             </div>
 
-            <div class="card">
-              <h2>Why this action?</h2>
-              <p class="summary" id="r-summary"></p>
-              <h3>Where the probability falls in this amount's policy</h3>
-              <div class="zone-strip" id="zone-strip"></div>
-              <div class="zone-axis" id="zone-axis"></div>
-              <p class="muted small" id="zone-text"></p>
-              <h3>Expected cost of each action <span class="muted">(lowest wins)</span></h3>
-              <div id="r-costs" class="costs"></div>
-              <ul class="reasons" id="r-reasons"></ul>
-            </div>
-
-            <div class="card">
-              <h2>What drove the probability? <span class="muted">SHAP, log-odds</span></h2>
-              <div class="legend">
-                <span><i class="sw raise"></i>Raises fraud risk</span>
-                <span><i class="sw lower"></i>Lowers fraud risk</span>
+            <!-- Result -->
+            <div class="result-col">
+              <div class="card empty-state" id="result-empty">
+                <div class="empty-icon"><svg><use href="#i-scan"/></svg></div>
+                <h3>No transaction analyzed yet</h3>
+                <p class="muted">Pick a quick-fill sample, or enter an amount and time, then press <b>Analyze transaction</b>.
+                  You'll get the verdict, the recommended action and the reasons behind it.</p>
+                <ol class="empty-steps">
+                  <li><b>Probability</b><span>XGBoost scores the fraud risk</span></li>
+                  <li><b>Decision</b><span>The cheapest of approve, review or block wins</span></li>
+                  <li><b>Reasons</b><span>SHAP shows which features drove it</span></li>
+                </ol>
               </div>
-              <div id="r-factors" class="factors"></div>
-              <h3>Behavioural context the model saw</h3>
-              <div class="context" id="r-context"></div>
-              <p class="note">SHAP explains model behaviour, not the actual cause of fraud.</p>
-            </div>
 
-            <div class="card">
-              <h2>Policy map <span class="muted">which action wins at every amount and probability</span></h2>
-              <div class="chart" id="r-policy-map"></div>
+              <div id="result" hidden>
+                <div class="card verdict-card" id="verdict-card">
+                  <div class="verdict-top">
+                    <div class="verdict-main">
+                      <div class="gauge" id="v-gauge"></div>
+                      <div class="verdict-text">
+                        <span class="eyebrow">Model verdict</span>
+                        <div class="verdict-title"><span class="verdict-icon" id="v-icon" aria-hidden="true"></span><span id="v-title"></span></div>
+                        <div class="muted small" id="v-sub"></div>
+                      </div>
+                    </div>
+                    <div class="verdict-side">
+                      <span class="eyebrow">Recommended action</span>
+                      <div class="action-badge" id="v-action"></div>
+                      <div class="muted small" id="v-margin"></div>
+                    </div>
+                  </div>
+                  <div class="verdict-stats">
+                    <div><span class="eyebrow">Risk level</span><strong id="v-prob"></strong></div>
+                    <div><span class="eyebrow">Amount</span><strong id="v-amount"></strong></div>
+                    <div><span class="eyebrow">Expected cost</span><strong id="v-cost"></strong></div>
+                    <div><span class="eyebrow">Transaction</span><strong class="mono" id="v-id"></strong></div>
+                  </div>
+                  <div class="outcome" id="v-outcome" hidden></div>
+                  <div class="warn" id="v-defaulted" hidden></div>
+                </div>
+
+                <div class="card">
+                  <div class="card-head"><h2>Why this action?</h2></div>
+                  <p class="summary" id="r-summary"></p>
+
+                  <div class="subsection">
+                    <h3>Where the probability falls in this amount's policy</h3>
+                    <div class="zone-strip" id="zone-strip"></div>
+                    <div class="zone-axis" id="zone-axis"></div>
+                    <p class="muted small" id="zone-text"></p>
+                  </div>
+
+                  <div class="subsection">
+                    <h3>Expected cost of each action <span class="muted">· lowest wins</span></h3>
+                    <div id="r-costs" class="costs"></div>
+                    <ul class="reasons" id="r-reasons"></ul>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-head">
+                    <h2>What drove the probability? <span class="muted">SHAP · log-odds</span></h2>
+                    <div class="legend">
+                      <span><i class="sw raise"></i>Raises fraud risk</span>
+                      <span><i class="sw lower"></i>Lowers fraud risk</span>
+                    </div>
+                  </div>
+                  <div id="r-factors" class="factors"></div>
+                  <div class="subsection">
+                    <h3>Behavioural context the model saw</h3>
+                    <div class="context" id="r-context"></div>
+                  </div>
+                  <p class="note">SHAP explains model behaviour, not the actual cause of fraud.</p>
+                </div>
+
+                <div class="card">
+                  <div class="card-head"><h2>Policy map <span class="muted">which action wins at every amount and probability</span></h2></div>
+                  <div class="chart" id="r-policy-map"></div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </section>
-
-    <!-- ======================= DASHBOARD ======================= -->
-    <section class="view" id="view-dashboard">
-      <div class="toolbar card">
-        <div>
-          <h2>Analytics dashboard</h2>
-          <p class="muted small" id="dash-scope">All transactions scored in this session.</p>
+        <div class="subview" data-group="analyzer" data-sub="history">
+          <p class="muted">Every transaction scored by the API in this session. Click a row to open it in the analyzer.</p>
+          <div class="card flush">
+            <div class="filters">
+              <div class="search"><svg><use href="#i-scan"/></svg><input id="tx-search" placeholder="Search transaction ID…" /></div>
+              <select id="tx-decision"><option value="">All actions</option><option>APPROVE</option><option>REVIEW</option><option>BLOCK</option></select>
+              <select id="tx-verdict"><option value="">All verdicts</option><option>GENUINE</option><option>SUSPICIOUS</option><option>FRAUD</option></select>
+              <select id="tx-outcome"><option value="">All outcomes</option></select>
+              <button class="ghost small" id="tx-export"><svg><use href="#i-download"/></svg><span>Export CSV</span></button>
+            </div>
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr>
+                  <th data-sort="transaction_id">ID</th>
+                  <th data-sort="time" class="num">Time (s)</th>
+                  <th data-sort="amount" class="num">Amount</th>
+                  <th data-sort="fraud_probability" class="num">Fraud prob.</th>
+                  <th data-sort="verdict">Verdict</th>
+                  <th data-sort="decision">Action</th>
+                  <th data-sort="expected_cost" class="num">Exp. cost</th>
+                  <th data-sort="outcome">Outcome</th>
+                  <th data-sort="source">Source</th>
+                  <th data-sort="latency_ms" class="num">Latency</th>
+                </tr></thead>
+                <tbody id="tx-body"></tbody>
+              </table>
+            </div>
+            <div class="pager"><span id="tx-page" class="muted small"></span><div><button class="ghost small" id="tx-prev">&larr; Prev</button><button class="ghost small" id="tx-next">Next &rarr;</button></div></div>
+          </div>
         </div>
-        <form class="replay" id="replay-form">
-          <span class="eyebrow">Replay real test data</span>
-          <label>Transactions <input type="number" name="n" min="1" max="5000" value="1000" /></label>
-          <label>Fraud share <select name="fraud_share">
-            <option value="0.0013">Real rate (0.13%)</option>
-            <option value="0.02">2%</option>
-            <option value="0.05" selected>5%</option>
-            <option value="0.1">10%</option>
-          </select></label>
-          <button class="primary" id="replay-btn">Run replay</button>
-          <button type="button" class="ghost" id="reset-btn">Reset all</button>
-        </form>
-      </div>
-      <p class="error" id="replay-msg" hidden></p>
+      </section>
 
-      <div id="dash-empty" class="card empty-state" hidden>
-        <div class="empty-icon" aria-hidden="true">&#x1F4CA;</div>
-        <h3>No data yet</h3>
-        <p class="muted">Analyze transactions or run a replay of real test-period transactions to fill the dashboard.</p>
-      </div>
-
-      <div id="dash" hidden>
-        <div class="kpis" id="kpis"></div>
-
+      <!-- ======================= 3. MODEL PERFORMANCE ======================= -->
+      <section class="view" id="view-performance">
+        <header class="page-head">
+          <div>
+            <h1>Model performance</h1>
+            <p>Measured on the chronological test period (latest 20% of transactions), which the model never saw.</p>
+          </div>
+          <div class="controls">
+            <label class="range"><span class="lbl-row">Classification threshold <output id="pf-thr-out">0.50</output></span>
+              <input type="range" id="pf-thr" min="0.01" max="0.99" step="0.01" value="0.5" /></label>
+          </div>
+        </header>
+        <div class="kpis card" id="pf-kpis"><div class="loading">Loading…</div></div>
         <div class="grid-2">
-          <div class="card"><h2>Decision mix</h2><p class="muted small">How many transactions got each action, and the money involved.</p><div class="chart" id="c-mix"></div></div>
-          <div class="card"><h2>Cost by strategy</h2><p class="muted small">Total expected cost if every transaction had been handled the same way.</p><div class="chart" id="c-strategy"></div></div>
+          <div class="card"><div class="card-head"><div><h2>Precision-recall curve</h2><p class="muted small" id="pf-pr-sub"></p></div></div><div class="chart" id="pf-pr"></div></div>
+          <div class="card"><div class="card-head"><div><h2>ROC curve</h2><p class="muted small" id="pf-roc-sub"></p></div></div><div class="chart" id="pf-roc"></div></div>
         </div>
+        <div class="grid-2">
+          <div class="card"><div class="card-head"><div><h2>Confusion matrix <span class="muted" id="pf-cm-thr"></span></h2><p class="muted small">Flag as fraud when the probability is at or above the threshold.</p></div></div><div id="pf-cm"></div><p class="caption" id="pf-cm-cap"></p></div>
+          <div class="card"><div class="card-head"><div><h2>Cost-sensitive policy vs truth</h2><p class="muted small">The live policy's actions on the test period (independent of the slider).</p></div></div><div id="pf-policy"></div><p class="caption" id="pf-policy-cap"></p></div>
+        </div>
+        <div class="grid-2">
+          <div class="card"><div class="card-head"><div><h2>Calibration</h2><p class="muted small">Predicted probability vs the fraud rate actually observed, per bin (log scales).</p></div></div><div class="chart" id="pf-cal"></div><p class="caption" id="pf-cal-cap"></p></div>
+          <div class="card"><div class="card-head"><div><h2>Score distribution by true class</h2><p class="muted small">Share of each class per probability bucket (log scale).</p></div></div><div class="chart" id="pf-hist"></div></div>
+        </div>
+      </section>
 
-        <div class="card" id="gt-card" hidden>
-          <h2>Performance against ground truth <span class="muted" id="gt-scope"></span></h2>
-          <div class="gt">
-            <div class="gt-kpis" id="gt-kpis"></div>
-            <div><h3>Actual class vs action</h3><div id="gt-matrix"></div></div>
+      <!-- ======================= 4. COST ANALYSIS ======================= -->
+      <section class="view" id="view-costs">
+        <header class="page-head">
+          <div>
+            <h1>Cost analysis</h1>
+            <p>Financial loss on the labelled test period for every threshold and strategy. Change the costs to see how the best policy moves.</p>
+          </div>
+          <form class="controls" id="co-form" onsubmit="return false">
+            <label>False decline cost <input type="number" id="co-fp" min="0" step="1" /></label>
+            <label>Manual review cost <input type="number" id="co-rv" min="0" step="0.5" /></label>
+            <label>Min. loss per missed fraud <input type="number" id="co-min" min="0" step="0.5" /></label>
+            <label class="check"><input type="checkbox" id="co-review" /> Allow review</label>
+            <button type="button" class="ghost small" id="co-reset">Live policy costs</button>
+          </form>
+        </header>
+        <div class="kpis k4 card" id="co-kpis"><div class="loading">Loading…</div></div>
+        <div class="card"><div class="card-head"><div><h2>Loss across thresholds</h2><p class="muted small">Single-threshold policy: BLOCK when p ≥ threshold, else APPROVE. Dashed line: the cost-sensitive engine.</p></div></div><div class="chart" id="co-sweep"></div><p class="caption" id="co-caption"></p></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-head"><div><h2>Strategy comparison</h2><p class="muted small">Realised cost on the test period, split by what caused it.</p></div><label class="check small"><input type="checkbox" id="co-hide-block" checked /> Hide block-all / review-all</label></div><div class="chart" id="co-strat"></div></div>
+          <div class="card"><div class="card-head"><div><h2>Where the money is lost, by amount</h2><p class="muted small">Realised cost per transaction-amount band.</p></div></div><div class="chart" id="co-band"></div></div>
+        </div>
+        <div class="card flush"><div class="table-wrap" style="max-height:none;min-height:0"><table id="co-table"></table></div></div>
+        <p class="muted small" id="co-note"></p>
+        <div class="grid-2 model-grid">
+          <div class="card">
+            <div class="card-head"><h2>How a decision is made</h2></div>
+            <ol class="steps">
+              <li><b>Features</b> The amount and time are turned into 46 model features: scaled amount, hour of day,
+                rolling averages and velocity over the last minute, 10 minutes and hour, plus interactions of the
+                strongest PCA signals (V10, V12, V14, V17).</li>
+              <li><b>Probability</b> An XGBoost model returns the probability that the transaction is fraud.
+                The verdict is a label on that probability: <span id="verdict-bands"></span>.</li>
+              <li><b>Expected cost per action</b>
+                <div class="formula">
+                  <div><span class="action-tag APPROVE">APPROVE</span><code>p × amount</code><span class="muted">fraud gets through</span></div>
+                  <div><span class="action-tag BLOCK">BLOCK</span><code>(1 − p) × <span id="f-fp"></span></code><span class="muted">genuine customer declined</span></div>
+                  <div id="f-review-row"><span class="action-tag REVIEW">REVIEW</span><code><span id="f-rv"></span></code><span class="muted">analyst checks it, fraud is caught</span></div>
+                </div>
+              </li>
+              <li><b>Action</b> The cheapest action wins. A small purchase with a moderate probability can be approved,
+                while a large one at the same probability goes to review: the amount at stake changes the answer.</li>
+              <li><b>Reasons</b> TreeSHAP splits the model's output into per-feature contributions.</li>
+            </ol>
+          </div>
+          <div class="card">
+          <div class="card-head"><div><h2>Policy map</h2><p class="muted small">For each amount (x) and fraud probability (y), the cheapest action. Amount is on a log scale; probability on a logit scale so both tiny and near-certain values stay readable. Hover to see the costs.</p></div></div>
+          <div class="chart" id="m-policy-map"></div>
           </div>
         </div>
+      </section>
 
+      <!-- ======================= 5. EXPLAINABILITY ======================= -->
+      <section class="view" id="view-explain">
+        <header class="page-head">
+          <div>
+            <h1>Explainability</h1>
+            <p>TreeSHAP feature contributions in log-odds: how much each feature pushes a prediction towards fraud.</p>
+          </div>
+        </header>
+        <p class="muted small" id="ex-sample"></p>
         <div class="grid-2">
-          <div class="card"><h2>Fraud probability distribution</h2><p class="muted small">Transactions per probability band, coloured by action taken.</p><div class="chart" id="c-prob"></div></div>
-          <div class="card"><h2>Actions by amount</h2><p class="muted small">Large amounts get reviewed at lower probabilities: missing them costs more.</p><div class="chart" id="c-amount"></div></div>
+          <div class="card"><div class="card-head"><div><h2>Global feature importance</h2><p class="muted small">Mean |SHAP| across the sample.</p></div></div><div class="chart" id="ex-imp"></div></div>
+          <div class="card"><div class="card-head"><div><h2>SHAP summary (beeswarm)</h2><p class="muted small">Each dot is a transaction; colour is the feature's value percentile.</p></div><div id="ex-ramp"></div></div><div class="chart" id="ex-bee"></div></div>
         </div>
-
         <div class="grid-2">
-          <div class="card"><h2>Top risk drivers</h2><p class="muted small">Mean |SHAP| across all scored transactions.</p><div class="chart" id="c-drivers"></div></div>
-          <div class="card"><h2>Highest-risk transactions</h2><p class="muted small">Click one to open it in the analyzer.</p><div id="c-alerts"></div></div>
+          <div class="card"><div class="card-head"><div><h2>Average push: fraud vs genuine</h2><p class="muted small">Mean SHAP per class. Positive raises fraud risk.</p></div></div><div class="chart" id="ex-push"></div></div>
+          <div class="card">
+            <div class="card-head"><div><h2>Dependence plot</h2><p class="muted small">How one feature's value changes its contribution.</p></div></div>
+            <div class="select-row"><label>Feature <select id="ex-feature"></select></label></div>
+            <div class="chart" id="ex-dep"></div>
+          </div>
         </div>
-
-        <div class="card"><h2>Activity by hour of day</h2><p class="muted small">Hour derived from the Time field (the dataset starts at midnight).</p><div class="chart" id="c-hourly"></div></div>
-
         <div class="card">
-          <h2>Policy what-if</h2>
-          <p class="muted small">Change the business costs and see how decisions and costs would shift on the transactions already scored. Nothing is saved.</p>
-          <div class="whatif">
-            <div class="whatif-controls">
-              <label>Cost of a false decline <output id="wf-fp-out"></output>
-                <input type="range" id="wf-fp" min="1" max="100" step="1" /></label>
-              <label>Cost of a manual review <output id="wf-rv-out"></output>
-                <input type="range" id="wf-rv" min="0.5" max="50" step="0.5" /></label>
-              <label class="check"><input type="checkbox" id="wf-use-review" /> Allow manual review</label>
-              <button type="button" class="ghost small" id="wf-reset">Back to live policy</button>
+          <div class="card-head">
+            <div><h2>Explain one transaction</h2><p class="muted small">Local SHAP for any transaction scored by the API.</p></div>
+            <div class="chips">
+              <button type="button" class="chip fraud" data-explain-random="fraud"><svg><use href="#i-reset"/></svg>Score a random fraud</button>
+              <button type="button" class="chip genuine" data-explain-random="genuine"><svg><use href="#i-reset"/></svg>Score a random genuine</button>
             </div>
-            <div id="wf-result" class="whatif-result"></div>
+          </div>
+          <div class="select-row"><label>Transaction <select id="ex-txn"></select></label>
+            <button type="button" class="ghost small" id="ex-open">Open in analyzer</button></div>
+          <div id="ex-local"><p class="muted">No transactions scored yet. Use the buttons above, the analyzer, or the replay on Model Monitoring.</p></div>
+        </div>
+      </section>
+
+      <!-- ======================= 6. MODEL MONITORING ======================= -->
+      <section class="view" id="view-monitoring">
+        <header class="page-head">
+          <div>
+            <h1>Model monitoring</h1>
+            <p>Drift of features and predictions over time, labelled performance per window, live traffic and model versions.</p>
+          </div>
+        </header>
+        <div class="subtabs" data-group="monitoring">
+          <button type="button" data-sub="drift" class="active">Drift reports</button>
+          <button type="button" data-sub="live">Live traffic</button>
+          <button type="button" data-sub="versions">Model versions</button>
+        </div>
+
+        <div class="subview active" data-group="monitoring" data-sub="drift">
+          <div class="controls">
+            <label>Time windows <select id="mo-windows"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
+            <label class="check"><input type="checkbox" id="mo-sim" /> Simulate a data shift in the last window</label>
+          </div>
+          <div class="windows" id="mo-status"><div class="loading">Loading…</div></div>
+          <p class="muted small" id="mo-note"></p>
+          <div class="card flush"><div class="table-wrap" style="max-height:none;min-height:0"><table id="mo-table"></table></div></div>
+          <div class="grid-2">
+            <div class="card"><div class="card-head"><div><h2>Feature drift vs training period</h2><p class="muted small" id="mo-heat-sub"></p></div><div id="mo-ramp"></div></div><div class="chart" id="mo-heat"></div></div>
+            <div class="card">
+              <div class="card-head"><div><h2>Prediction drift</h2><p class="muted small">PSI of the fraud probability vs the training reference.</p></div></div><div class="chart" id="mo-psi"></div>
+              <div class="subsection"><h3>Labelled performance per window</h3><div class="chart" id="mo-perf"></div></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><div><h2>Inspect a window</h2></div><label>Window <select id="mo-win"></select></label></div>
+            <div class="grid-2">
+              <div><h3>Prediction distribution vs reference</h3><div class="chart" id="mo-dist"></div></div>
+              <div><h3>Feature drift</h3><div class="table-wrap" style="max-height:340px;min-height:0"><table id="mo-cols"></table></div><p class="caption" id="mo-amount"></p></div>
+            </div>
+          </div>
+          <div class="card"><div class="card-head"><div><h2>Saved reports</h2><p class="muted small">Written by the monitoring scripts (Evidently HTML, CSV summaries).</p></div></div><div id="mo-reports"></div></div>
+        </div>
+
+        <div class="subview" data-group="monitoring" data-sub="live">
+          <div class="page-head">
+            <p class="muted" id="dash-scope">Replay real, labelled test-period transactions through the API and watch the results live.</p>
+          <form class="replay" id="replay-form">
+            <label>Transactions <input type="number" name="n" min="1" max="5000" value="1000" /></label>
+            <label>Fraud share <select name="fraud_share">
+              <option value="0.0013">Real rate (0.13%)</option>
+              <option value="0.02">2%</option>
+              <option value="0.05" selected>5%</option>
+              <option value="0.1">10%</option>
+            </select></label>
+            <button class="primary" id="replay-btn" title="Stream real, labelled test-period transactions"><svg><use href="#i-play"/></svg><span>Run replay</span></button>
+            <button type="button" class="ghost" id="reset-btn"><svg><use href="#i-reset"/></svg><span>Reset</span></button>
+          </form>
+          </div>
+        <p class="error" id="replay-msg" hidden></p>
+
+        <div id="dash-empty" class="card empty-state" hidden>
+          <div class="empty-icon"><svg><use href="#i-chart"/></svg></div>
+          <h3>No data yet</h3>
+          <p class="muted">Analyze transactions, or press <b>Run replay</b> to stream real labelled test-period transactions into the dashboard.</p>
+        </div>
+
+        <div id="dash" hidden>
+          <div class="kpis card" id="kpis"></div>
+
+          <div class="grid-2">
+            <div class="card"><div class="card-head"><div><h2>Decision mix</h2><p class="muted small">How many transactions got each action, and the money involved.</p></div></div><div id="c-mix"></div></div>
+            <div class="card"><div class="card-head"><div><h2>Cost by strategy</h2><p class="muted small">Total expected cost if every transaction had been handled the same way.</p></div></div><div class="chart" id="c-strategy"></div></div>
+          </div>
+
+          <div class="card" id="gt-card" hidden>
+            <div class="card-head"><div><h2>Performance against ground truth</h2><p class="muted small" id="gt-scope"></p></div></div>
+            <div class="gt">
+              <div class="gt-kpis" id="gt-kpis"></div>
+              <div><h3>Actual class vs action</h3><div id="gt-matrix"></div></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card"><div class="card-head"><div><h2>Fraud probability distribution</h2><p class="muted small">Transactions per probability band, coloured by action taken.</p></div></div><div class="chart" id="c-prob"></div></div>
+            <div class="card"><div class="card-head"><div><h2>Actions by amount</h2><p class="muted small">Large amounts get reviewed at lower probabilities: missing them costs more.</p></div></div><div class="chart" id="c-amount"></div></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card"><div class="card-head"><div><h2>Top risk drivers</h2><p class="muted small">Mean |SHAP| across all scored transactions.</p></div></div><div class="chart" id="c-drivers"></div></div>
+            <div class="card"><div class="card-head"><div><h2>Highest-risk transactions</h2><p class="muted small">Click one to open it in the analyzer.</p></div></div><div id="c-alerts"></div></div>
+          </div>
+
+          <div class="card"><div class="card-head"><div><h2>Activity by hour of day</h2><p class="muted small">Hour derived from the Time field (the dataset starts at midnight).</p></div></div><div class="chart" id="c-hourly"></div></div>
+
+        </div>
+          <div class="card" id="mo-live-card" hidden>
+            <div class="card-head"><div><h2>Live traffic vs test period</h2><p class="muted small">Prediction drift of the transactions scored in this session.</p></div></div>
+            <div class="kpis" id="mo-live-kpis" style="box-shadow:none;border:0"></div>
+            <div class="chart" id="mo-live-dist"></div>
           </div>
         </div>
-      </div>
-    </section>
 
-    <!-- ======================= TRANSACTIONS ======================= -->
-    <section class="view" id="view-transactions">
-      <div class="card">
-        <div class="card-head">
-          <h2>Transactions <span class="muted" id="tx-count"></span></h2>
-          <div class="filters">
-            <input id="tx-search" placeholder="Search ID…" />
-            <select id="tx-decision"><option value="">All actions</option><option>APPROVE</option><option>REVIEW</option><option>BLOCK</option></select>
-            <select id="tx-verdict"><option value="">All verdicts</option><option>GENUINE</option><option>SUSPICIOUS</option><option>FRAUD</option></select>
-            <select id="tx-outcome"><option value="">All outcomes</option></select>
-            <button class="ghost small" id="tx-export">Export CSV</button>
+        <div class="subview" data-group="monitoring" data-sub="versions">
+          <div class="kpis k4 card" id="mo-deployed"></div>
+          <div class="card"><div class="card-head"><div><h2>MLflow model registry</h2><p class="muted small">Registered versions with their champion / challenger aliases.</p></div></div><div id="mo-registry"></div></div>
+          <div class="card">
+            <div class="card-head"><h2>Model</h2></div>
+            <div id="model-info" class="model-info muted">Loading…</div>
           </div>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr>
-              <th data-sort="transaction_id">ID</th>
-              <th data-sort="time" class="num">Time (s)</th>
-              <th data-sort="amount" class="num">Amount</th>
-              <th data-sort="fraud_probability" class="num">Fraud prob.</th>
-              <th data-sort="verdict">Verdict</th>
-              <th data-sort="decision">Action</th>
-              <th data-sort="expected_cost" class="num">Exp. cost</th>
-              <th data-sort="outcome">Outcome</th>
-              <th data-sort="source">Source</th>
-              <th data-sort="latency_ms" class="num">Latency</th>
-            </tr></thead>
-            <tbody id="tx-body"></tbody>
-          </table>
-        </div>
-        <div class="pager"><button class="ghost small" id="tx-prev">&larr; Prev</button><span id="tx-page" class="muted"></span><button class="ghost small" id="tx-next">Next &rarr;</button></div>
-      </div>
-    </section>
-
-    <!-- ======================= MODEL & POLICY ======================= -->
-    <section class="view" id="view-model">
-      <div class="grid-2">
-        <div class="card">
-          <h2>How a decision is made</h2>
-          <ol class="steps">
-            <li><b>Features.</b> The amount and time are turned into 46 model features: scaled amount, hour of day,
-              rolling averages and velocity over the last minute, 10 minutes and hour, plus interactions of the
-              strongest PCA signals (V10, V12, V14, V17).</li>
-            <li><b>Probability.</b> An XGBoost model returns the probability that the transaction is fraud.
-              The <b>verdict</b> is a label on that probability: <span id="verdict-bands"></span>.</li>
-            <li><b>Expected cost per action.</b>
-              <div class="formula">
-                <div><span class="action-tag APPROVE">APPROVE</span> = p &times; amount <span class="muted">(fraud gets through)</span></div>
-                <div><span class="action-tag BLOCK">BLOCK</span> = (1 &minus; p) &times; <span id="f-fp"></span> <span class="muted">(genuine customer declined)</span></div>
-                <div id="f-review-row"><span class="action-tag REVIEW">REVIEW</span> = <span id="f-rv"></span> <span class="muted">(analyst checks it, fraud is caught)</span></div>
-              </div>
-            </li>
-            <li><b>Action.</b> The cheapest action wins. A small purchase with a moderate probability can be approved,
-              while a large one at the same probability goes to review: the amount at stake changes the answer.</li>
-            <li><b>Reasons.</b> TreeSHAP splits the model's output into per-feature contributions.</li>
-          </ol>
-        </div>
-        <div class="card">
-          <h2>Model</h2>
-          <div id="model-info" class="model-info muted">Loading…</div>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Policy map</h2>
-        <p class="muted small">For each amount (x) and fraud probability (y), the cheapest action. Amount is on a log scale; probability on a logit scale so both tiny and near-certain values stay readable. Hover to see the costs.</p>
-        <div class="chart" id="m-policy-map"></div>
-      </div>
-    </section>
-  </main>
+      </section>
+    </main>
+  </div>
 
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
   <script src="charts.js"></script>
+  <script src="pages.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,20 @@
+# Keep the build context small: only Backend/app, Frontend, models and monitoring are copied.
+.git
+.gitignore
+.vscode
+.idea
+myenv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+Backend/tests
+Dataset
+Notebook.ipynb
+*.pdf
+mlflow.db
+mlruns
+mlartifacts
+monitoring/reports
+Dockerfile
+docker-compose.yml
+.dockerignore

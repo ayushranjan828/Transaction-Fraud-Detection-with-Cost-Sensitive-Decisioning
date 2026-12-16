@@ -1,0 +1,22 @@
+services:
+  api:
+    build:
+      context: .
+      args:
+        INSTALL_MLFLOW: "true"
+    image: fraud-detection:latest
+    ports:
+      - "8000:8000"          # keep 8000: the dashboard calls the API on this port
+    volumes:
+      - ./Dataset:/app/Dataset:ro              # creditcard.csv (not baked into the image)
+      - reports:/app/monitoring/reports        # drift / performance reports
+      - mlflow:/app/data                       # MLflow tracking DB
+    environment:
+      FP_COST: "10"
+      REVIEW_COST: "3"
+      USE_REVIEW: "true"
+    restart: unless-stopped
+
+volumes:
+  reports:
+  mlflow:

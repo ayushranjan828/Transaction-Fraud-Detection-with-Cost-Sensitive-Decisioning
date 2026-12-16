@@ -8,9 +8,11 @@ from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config
+from .evaluation import EvaluationUnavailable, list_reports, mlflow_versions, report_path
 from .schemas import Explanation, PredictionResponse, SimulateRequest, Transaction, TransactionRecord
 from .services import FraudService
 
@@ -18,6 +20,9 @@ from .services import FraudService
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.service = FraudService()          # load the model once at startup
+    if config.WARM_UP_EVALUATION:
+        app.state.service.evaluator.warm_up()   # score the labelled test period in the background
+    app.state.versions_cache = {}
     yield
 
 
@@ -33,6 +38,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(EvaluationUnavailable)
+def evaluation_unavailable(_: Request, exc: EvaluationUnavailable):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 def svc(request: Request) -> FraudService:
@@ -122,6 +132,87 @@ def reset(request: Request):
     """Clear scored transactions, rolling-feature history and metrics."""
     svc(request).reset()
     return {"status": "reset"}
+
+
+# ---------------------------------------------------------------- dashboard (offline evaluation)
+@app.get("/evaluation/status", tags=["dashboard"])
+def evaluation_status(request: Request):
+    """Whether the labelled test period has been scored yet (it takes a few seconds after startup)."""
+    return svc(request).evaluator.status()
+
+
+@app.get("/overview", tags=["dashboard"])
+def overview(request: Request):
+    """Dataset statistics, test-period KPIs and live API latency."""
+    service = svc(request)
+    body = service.evaluator.overview()
+    live = service.metrics.snapshot()
+    body["live"] = {"transactions_scored": live["transactions_scored"], "latency_ms": live["latency_ms"],
+                    "expected_cost_savings": live["expected_cost_savings"], "decisions": live["decisions"]}
+    return body
+
+
+@app.get("/performance", tags=["dashboard"])
+def performance(request: Request, threshold: float = Query(0.5, ge=0.0, le=1.0)):
+    """PR and ROC curves, confusion matrix at `threshold`, calibration, on the test period."""
+    return svc(request).evaluator.performance(threshold)
+
+
+@app.get("/cost-analysis", tags=["dashboard"])
+def cost_analysis(request: Request,
+                  fp_cost: float = Query(config.FP_COST, ge=0, description="Cost of declining a genuine customer"),
+                  review_cost: float = Query(config.REVIEW_COST, ge=0, description="Cost of one manual review"),
+                  min_fn_cost: float = Query(config.MIN_FN_COST, ge=0, description="Floor on a missed fraud's loss"),
+                  use_review: bool = Query(config.USE_REVIEW)):
+    """Financial loss across thresholds and strategies for any cost matrix (test period)."""
+    return svc(request).evaluator.cost_analysis(fp_cost, review_cost, min_fn_cost, use_review)
+
+
+@app.get("/explainability", tags=["dashboard"])
+def explainability(request: Request, top_n: int = Query(15, ge=1, le=46), points: int = Query(600, ge=50, le=3000)):
+    """Global TreeSHAP: feature importance and beeswarm data."""
+    return svc(request).evaluator.explainability(top_n, points)
+
+
+@app.get("/explainability/dependence", tags=["dashboard"])
+def dependence(request: Request, feature: str):
+    try:
+        return svc(request).evaluator.dependence(feature)
+    except KeyError:
+        raise HTTPException(404, f"Unknown feature {feature}")
+
+
+@app.get("/monitoring", tags=["dashboard"])
+def monitoring(request: Request, windows: int = Query(4, ge=2, le=12),
+               simulate_shift: bool = Query(False, description="Demo: inflate amounts and blank values in the last window")):
+    """Feature / prediction drift and labelled performance per time window of the test period."""
+    service = svc(request)
+    body = dict(service.evaluator.monitoring(windows, simulate_shift))
+    body["live"] = service.evaluator.live_drift(service.all())
+    return body
+
+
+@app.get("/monitoring/versions", tags=["dashboard"])
+def model_versions(request: Request):
+    """Deployed model file plus registered MLflow versions (champion / challenger), if tracked."""
+    service = svc(request)
+    return {"deployed": {**service.model_file, "model_version": config.MODEL_VERSION,
+                         "loaded_at": service.loaded_at},
+            "registry": mlflow_versions(request.app.state.versions_cache)}
+
+
+@app.get("/monitoring/reports", tags=["dashboard"])
+def reports():
+    """Reports written by monitoring/drift_monitor.py and performance_monitor.py."""
+    return list_reports()
+
+
+@app.get("/monitoring/reports/{folder}/{name}", tags=["dashboard"], include_in_schema=False)
+def report_file(folder: str, name: str):
+    path = report_path(folder, name)
+    if path is None:
+        raise HTTPException(404, "Report not found")
+    return FileResponse(path)
 
 
 # Serve the JS dashboard at / (API routes above take precedence)

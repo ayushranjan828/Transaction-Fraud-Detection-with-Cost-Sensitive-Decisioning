@@ -14,6 +14,7 @@ import pandas as pd
 import xgboost as xgb
 
 from . import config
+from .evaluation import OfflineEvaluator, model_file_info
 from .schemas import V_FEATURES
 
 TOP_V = ["V17", "V14", "V12", "V10"]
@@ -344,6 +345,8 @@ class FraudService:
         self.store: OrderedDict[str, dict] = OrderedDict()
         self._store_lock = threading.Lock()
         self.loaded_at = datetime.now(timezone.utc).isoformat()
+        self.model_file = model_file_info(config.MODEL_PATH)
+        self.evaluator = OfflineEvaluator(bundle, self.engine, config.DATASET_PATH)
 
     # ---------- scoring ----------
     def predict(self, txn: dict, source: str = "manual") -> dict:
@@ -605,4 +608,6 @@ class FraudService:
             "explainability": "TreeSHAP via XGBoost pred_contribs (log-odds)",
             "history_size": self.features.history_size(),
             "dataset_available": self.testset.available,
+            "model_file": self.model_file,
+            "evaluation": self.evaluator.status(),
         }

@@ -27,4 +27,12 @@ USE_REVIEW = os.getenv("USE_REVIEW", "true").lower() == "true"
 DEFAULT_AMOUNT_MEDIAN = float(os.getenv("DEFAULT_AMOUNT_MEDIAN", 22.0))
 
 MAX_STORED_TRANSACTIONS = int(os.getenv("MAX_STORED_TRANSACTIONS", 10_000))
+
+# Offline evaluation on the labelled test split (dashboard pages: performance, costs, SHAP, monitoring)
+WARM_UP_EVALUATION = os.getenv("WARM_UP_EVALUATION", "true").lower() == "true"   # compute in background at startup
+SHAP_SAMPLE_GENUINE = int(os.getenv("SHAP_SAMPLE_GENUINE", 3000))   # genuine rows added to every test fraud
+DRIFT_REFERENCE_ROWS = int(os.getenv("DRIFT_REFERENCE_ROWS", 50_000))
+REPORTS_DIR = Path(os.getenv("MONITORING_REPORTS_DIR", ROOT_DIR / "monitoring" / "reports"))
+MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{(ROOT_DIR / 'mlflow.db').as_posix()}")
+MLFLOW_MODEL_NAME = os.getenv("MLFLOW_MODEL_NAME", "fraud-xgb")
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
