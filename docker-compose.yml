@@ -10,13 +10,38 @@ services:
     volumes:
       - ./Dataset:/app/Dataset:ro              # creditcard.csv (not baked into the image)
       - reports:/app/monitoring/reports        # drift / performance reports
-      - mlflow:/app/data                       # MLflow tracking DB
+      - mlflow:/app/data                       # MLflow run artifacts (metadata lives in Postgres)
     environment:
+      # Compose runs its own Postgres: the .env URL points at 127.0.0.1, which is the container itself here
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-Fraud_Detection}
+      # MLflow tracking + registry in its own database on the same server (created on startup)
+      MLFLOW_TRACKING_URI: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-Fraud_Detection}_mlflow
+      GROK: ${GROK:-}                          # xAI key from .env (AI explanations; empty = off)
+      GROK_MODEL: ${GROK_MODEL:-grok-4-fast-non-reasoning}
       FP_COST: "10"
       REVIEW_COST: "3"
       USE_REVIEW: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-Fraud_Detection}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
 
 volumes:
   reports:
   mlflow:
+  pgdata:

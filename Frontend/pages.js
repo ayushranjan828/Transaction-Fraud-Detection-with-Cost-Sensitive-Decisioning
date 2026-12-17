@@ -473,5 +473,17 @@ const Pages = (() => {
   }
   const invalidateLive = () => { explainId = null; };
 
-  return { init, overview, performance, costs, explain, drift, live, versions, invalidateLive };
+  // Settings the page is showing, so the AI insight describes the same numbers
+  function insightParams(page) {
+    if (page === "performance") return { threshold };
+    if (page === "costs") {
+      if ($("co-fp").value === "") return {};
+      const p = costInputs();
+      return { fp_cost: p.fp, review_cost: p.rv, min_fn_cost: p.min, use_review: p.review };
+    }
+    if (page === "monitoring") return { windows: +$("mo-windows").value || 4, simulate_shift: $("mo-sim").checked };
+    return {};
+  }
+
+  return { init, overview, performance, costs, explain, drift, live, versions, invalidateLive, insightParams };
 })();

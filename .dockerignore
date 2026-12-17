@@ -18,3 +18,4 @@ monitoring/reports
 Dockerfile
 docker-compose.yml
 .dockerignore
+.env

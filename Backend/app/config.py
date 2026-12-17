@@ -2,7 +2,10 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 ROOT_DIR = Path(__file__).resolve().parents[2]          # repo root
+load_dotenv(ROOT_DIR / ".env", override=False)          # real environment variables win over .env
 APP_DIR = Path(__file__).resolve().parent
 
 MODEL_PATH = Path(os.getenv("MODEL_PATH", ROOT_DIR / "models" / "xgb_fraud_pipeline.pkl"))
@@ -26,13 +29,34 @@ USE_REVIEW = os.getenv("USE_REVIEW", "true").lower() == "true"
 # Fallback for rolling-mean features when there is no recent history (notebook: median Amount)
 DEFAULT_AMOUNT_MEDIAN = float(os.getenv("DEFAULT_AMOUNT_MEDIAN", 22.0))
 
-MAX_STORED_TRANSACTIONS = int(os.getenv("MAX_STORED_TRANSACTIONS", 10_000))
+MAX_STORED_TRANSACTIONS = int(os.getenv("MAX_STORED_TRANSACTIONS", 10_000))   # kept in memory (all rows stay in Postgres)
+
+# PostgreSQL for scored transactions, e.g. postgresql+psycopg2://user:pass@host:5432/db.
+# Empty -> transactions are kept in process memory only.
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 # Offline evaluation on the labelled test split (dashboard pages: performance, costs, SHAP, monitoring)
 WARM_UP_EVALUATION = os.getenv("WARM_UP_EVALUATION", "true").lower() == "true"   # compute in background at startup
 SHAP_SAMPLE_GENUINE = int(os.getenv("SHAP_SAMPLE_GENUINE", 3000))   # genuine rows added to every test fraud
 DRIFT_REFERENCE_ROWS = int(os.getenv("DRIFT_REFERENCE_ROWS", 50_000))
 REPORTS_DIR = Path(os.getenv("MONITORING_REPORTS_DIR", ROOT_DIR / "monitoring" / "reports"))
-MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{(ROOT_DIR / 'mlflow.db').as_posix()}")
+
+
+def _default_tracking_uri() -> str:
+    """MLflow gets its own database on the app's Postgres server (<db>_mlflow); SQLite without DATABASE_URL."""
+    if DATABASE_URL:
+        from sqlalchemy.engine import make_url
+        url = make_url(DATABASE_URL)
+        return url.set(database=f"{url.database}_mlflow").render_as_string(hide_password=False)
+    return f"sqlite:///{(ROOT_DIR / 'mlflow.db').as_posix()}"
+
+
+MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI") or _default_tracking_uri()
 MLFLOW_MODEL_NAME = os.getenv("MLFLOW_MODEL_NAME", "fraud-xgb")
+
+# Grok (xAI) for plain-language explanations. Empty key -> the AI buttons are hidden.
+GROK_API_KEY = (os.getenv("GROK") or os.getenv("GROK_API_KEY") or "").strip()
+GROK_MODEL = os.getenv("GROK_MODEL", "grok-4-fast-non-reasoning")
+GROK_BASE_URL = os.getenv("GROK_BASE_URL", "https://api.x.ai/v1").rstrip("/")
+GROK_TIMEOUT = float(os.getenv("GROK_TIMEOUT", 60))
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")

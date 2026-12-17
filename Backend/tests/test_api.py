@@ -49,6 +49,10 @@ def test_samples_fraud_scores_higher(client):
 def test_validation(client):
     assert client.post("/predict", json={"Time": 1, "Amount": -5}).status_code == 422
     assert client.post("/predict", json={"Time": 1, "Amount": 5, "V99": 1}).status_code == 422
+    # Non-finite numbers would crash the scaler (inf) or break JSON / JSONB storage (NaN)
+    for body in ('{"Time": 1, "Amount": 5, "V1": NaN}', '{"Time": 1, "Amount": Infinity}'):
+        r = client.post("/predict", content=body, headers={"content-type": "application/json"})
+        assert r.status_code == 422, body
 
 
 def test_metrics_and_transactions(client):

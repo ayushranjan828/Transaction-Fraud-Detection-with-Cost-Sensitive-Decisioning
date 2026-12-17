@@ -289,6 +289,7 @@ function renderResult(exp) {
   $("r-context").innerHTML = ctx.map(([v, l, t]) => `<div class="ctx" title="${esc(t)}"><strong>${v}</strong><span>${l}</span></div>`).join("");
 
   renderPolicyMap("r-policy-map", exp);
+  AI.onResult(exp);
 }
 
 function factorsHtml(factors) {
@@ -622,7 +623,7 @@ async function init() {
   updateHints();
 
   if (await checkHealth()) {
-    await Promise.all([loadSamples(), loadModelInfo()]);
+    await Promise.all([loadSamples(), loadModelInfo(), AI.init()]);
   }
   const [initial, initialSub] = location.hash.slice(1).split("/");
   show(initial, initialSub);

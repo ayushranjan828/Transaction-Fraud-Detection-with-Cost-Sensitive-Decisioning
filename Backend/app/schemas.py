@@ -7,7 +7,7 @@ V_FEATURES = [f"V{i}" for i in range(1, 29)]
 
 _BaseTransaction = create_model(
     "_BaseTransaction",
-    __config__=ConfigDict(extra="forbid"),
+    __config__=ConfigDict(extra="forbid", allow_inf_nan=False),   # NaN/inf break scoring and JSONB storage
     transaction_id=(Optional[str], Field(None, max_length=64, description="Optional; generated if omitted")),
     Time=(float, Field(..., ge=0, description="Seconds since the first transaction in the stream")),
     Amount=(float, Field(..., ge=0, description="Transaction amount")),
@@ -21,6 +21,7 @@ _BaseTransaction = create_model(
 class Transaction(_BaseTransaction):
     model_config = ConfigDict(
         extra="forbid",
+        allow_inf_nan=False,
         json_schema_extra={"example": {"Time": 10000, "Amount": 2500, "V1": -1.2, "V2": 0.8}},
     )
 
@@ -110,3 +111,16 @@ class SimulateRequest(BaseModel):
     fraud_share: float = Field(0.1, ge=0, le=1, description="Share of known frauds in the sample "
                                                              "(real test-set rate is ~0.13%)")
     seed: Optional[int] = None
+
+
+class InsightRequest(BaseModel):
+    """Which dashboard page to summarise, with the same settings the page is showing."""
+    model_config = ConfigDict(extra="forbid")
+    page: Literal["overview", "analytics", "performance", "costs", "explainability", "monitoring"]
+    threshold: float = Field(0.5, ge=0, le=1)
+    fp_cost: Optional[float] = Field(None, ge=0)
+    review_cost: Optional[float] = Field(None, ge=0)
+    min_fn_cost: Optional[float] = Field(None, ge=0)
+    use_review: Optional[bool] = None
+    windows: int = Field(4, ge=2, le=12)
+    simulate_shift: bool = False

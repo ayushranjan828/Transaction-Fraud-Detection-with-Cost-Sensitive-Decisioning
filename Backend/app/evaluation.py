@@ -640,10 +640,18 @@ def mlflow_versions(cache: dict, ttl: float = 30.0) -> dict:
             from mlflow.tracking import MlflowClient
             client = MlflowClient(tracking_uri=db)
             versions = []
+            # search_model_versions leaves `aliases` empty; the registered model carries {alias: version}
+            alias_map: dict[int, list[str]] = {}
+            try:
+                for alias, ver in (client.get_registered_model(config.MLFLOW_MODEL_NAME).aliases or {}).items():
+                    alias_map.setdefault(int(ver), []).append(alias)
+            except Exception:  # noqa: BLE001 - model not registered yet
+                pass
             for mv in client.search_model_versions(f"name='{config.MLFLOW_MODEL_NAME}'"):
                 run = client.get_run(mv.run_id) if mv.run_id else None
                 versions.append({
-                    "version": int(mv.version), "aliases": list(getattr(mv, "aliases", []) or []),
+                    "version": int(mv.version),
+                    "aliases": sorted(set(getattr(mv, "aliases", None) or []) | set(alias_map.get(int(mv.version), []))),
                     "status": mv.status, "run_id": mv.run_id,
                     "created": datetime.fromtimestamp(mv.creation_timestamp / 1000, timezone.utc).isoformat(),
                     "strategy": run.data.params.get("imbalance_strategy") if run else None,

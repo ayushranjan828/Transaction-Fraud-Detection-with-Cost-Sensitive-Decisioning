@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import bisect
+import logging
 import threading
 import time
 import uuid
@@ -14,8 +15,11 @@ import pandas as pd
 import xgboost as xgb
 
 from . import config
+from .db import TransactionRepository
 from .evaluation import OfflineEvaluator, model_file_info
 from .schemas import V_FEATURES
+
+log = logging.getLogger(__name__)
 
 TOP_V = ["V17", "V14", "V12", "V10"]
 WINDOWS = {"10min": 600, "1h": 3600}
@@ -344,6 +348,8 @@ class FraudService:
         self.testset = TestSet(config.DATASET_PATH)
         self.store: OrderedDict[str, dict] = OrderedDict()
         self._store_lock = threading.Lock()
+        self.repo = TransactionRepository(config.DATABASE_URL) if config.DATABASE_URL else None
+        self._restore()
         self.loaded_at = datetime.now(timezone.utc).isoformat()
         self.model_file = model_file_info(config.MODEL_PATH)
         self.evaluator = OfflineEvaluator(bundle, self.engine, config.DATASET_PATH)
@@ -375,7 +381,7 @@ class FraudService:
         values = X.to_numpy()
         latency_ms = (time.perf_counter() - start) * 1000 / len(prepared)
 
-        results = []
+        results, records = [], []
         for i, prep in enumerate(prepared):
             p, amount = float(probs[i]), prep["amount"]
             decision, costs = self.engine.decide(p, amount)
@@ -397,7 +403,7 @@ class FraudService:
                 "latency_ms": round(latency_ms, 2),
                 "model_version": config.MODEL_VERSION,
             }
-            self._save(prep["txn_id"], {
+            records.append({
                 **result,
                 "time": prep["t"],
                 "amount": amount,
@@ -411,6 +417,7 @@ class FraudService:
                 "source": source,
             })
             results.append(result)
+        self._save(records)
         return results
 
     def simulate(self, n: int, fraud_share: float, seed: int | None) -> dict:
@@ -436,12 +443,31 @@ class FraudService:
         ]
 
     # ---------- storage ----------
-    def _save(self, txn_id: str, record: dict) -> None:
+    def _save(self, records: list[dict]) -> None:
         with self._store_lock:
-            self.store[txn_id] = record
-            self.store.move_to_end(txn_id)
+            for record in records:
+                self.store[record["transaction_id"]] = record
+                self.store.move_to_end(record["transaction_id"])
             while len(self.store) > config.MAX_STORED_TRANSACTIONS:
                 self.store.popitem(last=False)
+        if self.repo is not None:
+            try:
+                self.repo.save_many(records)
+            except Exception:  # noqa: BLE001 - scoring must not fail because the database is down
+                log.exception("Could not write %d scored transaction(s) to the database", len(records))
+
+    def _restore(self) -> None:
+        """Reload the latest scored transactions from Postgres: memory cache, rolling history and metrics."""
+        if self.repo is None:
+            return
+        records = self.repo.latest(config.MAX_STORED_TRANSACTIONS)
+        for rec in sorted(records, key=lambda r: r["time"]):
+            self.features.record(rec["time"], rec["amount"])
+        for rec in records:
+            self.store[rec["transaction_id"]] = rec
+            self.metrics.observe(rec["decision"], rec["fraud_probability"], rec["amount"],
+                                 rec["expected_costs"], rec["latency_ms"])
+        log.info("Restored %d scored transaction(s) from the database", len(records))
 
     def get(self, txn_id: str) -> dict | None:
         with self._store_lock:
@@ -457,6 +483,8 @@ class FraudService:
 
     def reset(self) -> None:
         with self._store_lock:
+            if self.repo is not None:
+                self.repo.clear()     # first: if the database is down, nothing is half-reset
             self.store.clear()
         self.features.reset()
         self.metrics.reset()
@@ -608,6 +636,7 @@ class FraudService:
             "explainability": "TreeSHAP via XGBoost pred_contribs (log-odds)",
             "history_size": self.features.history_size(),
             "dataset_available": self.testset.available,
+            "storage": "postgresql" if self.repo is not None else "memory",
             "model_file": self.model_file,
             "evaluation": self.evaluator.status(),
         }

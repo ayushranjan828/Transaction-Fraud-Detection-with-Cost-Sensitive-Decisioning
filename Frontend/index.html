@@ -195,6 +195,15 @@
                   <div class="warn" id="v-defaulted" hidden></div>
                 </div>
 
+                <div class="card ai-card" id="ai-card" hidden>
+                  <div class="card-head">
+                    <div><h2>AI explanation <span class="muted">· Grok</span></h2>
+                      <p class="muted small">Why this transaction looks genuine, suspicious or fraudulent, and why this action, in plain language.</p></div>
+                    <button type="button" class="primary small" id="ai-txn-btn"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.5l-1.8-5L5 9.7l5.2-1.8z"/></svg><span>Explain with Grok</span></button>
+                  </div>
+                  <div class="ai-text" id="ai-txn-out" hidden></div>
+                </div>
+
                 <div class="card">
                   <div class="card-head"><h2>Why this action?</h2></div>
                   <p class="summary" id="r-summary"></p>
@@ -495,6 +504,7 @@
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
   <script src="charts.js"></script>
   <script src="pages.js"></script>
+  <script src="ai.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

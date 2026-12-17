@@ -3,26 +3,39 @@
 Run from the Backend folder:  uvicorn app.main:app --reload --port 8000
 """
 import json
+import logging
+import math
 from contextlib import asynccontextmanager
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config
+from .db import ensure_database
 from .evaluation import EvaluationUnavailable, list_reports, mlflow_versions, report_path
-from .schemas import Explanation, PredictionResponse, SimulateRequest, Transaction, TransactionRecord
+from .llm import GrokClient, LLMError
+from .schemas import (Explanation, InsightRequest, PredictionResponse, SimulateRequest, Transaction,
+                      TransactionRecord)
 from .services import FraudService
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.service = FraudService()          # load the model once at startup
+    if config.MLFLOW_TRACKING_URI.startswith("postgresql"):
+        try:
+            ensure_database(config.MLFLOW_TRACKING_URI)   # registry page reads it; MLflow adds its own tables
+        except Exception:  # noqa: BLE001 - the registry page reports MLflow as unavailable instead
+            logging.getLogger(__name__).exception("Could not create the MLflow database")
     if config.WARM_UP_EVALUATION:
         app.state.service.evaluator.warm_up()   # score the labelled test period in the background
     app.state.versions_cache = {}
+    app.state.llm = GrokClient(config.GROK_API_KEY, config.GROK_MODEL, config.GROK_BASE_URL, config.GROK_TIMEOUT)
     yield
 
 
@@ -40,6 +53,28 @@ app.add_middleware(
 )
 
 
+def _json_safe(obj):
+    """NaN / Infinity are not valid JSON: show them as strings in error bodies."""
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return str(obj)
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
+@app.exception_handler(RequestValidationError)
+def validation_error(_: Request, exc: RequestValidationError):
+    # The default handler echoes the rejected input, and a NaN / Infinity there would turn the 422 into a 500
+    return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))})
+
+
+@app.exception_handler(LLMError)
+def llm_error(_: Request, exc: LLMError):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
 @app.exception_handler(EvaluationUnavailable)
 def evaluation_unavailable(_: Request, exc: EvaluationUnavailable):
     return JSONResponse(status_code=503, content={"detail": str(exc)})
@@ -51,8 +86,11 @@ def svc(request: Request) -> FraudService:
 
 @app.get("/health", tags=["ops"])
 def health(request: Request):
-    return {"status": "ok", "model_loaded": hasattr(request.app.state, "service"),
-            "model_version": config.MODEL_VERSION}
+    service = getattr(request.app.state, "service", None)
+    repo = service.repo if service is not None else None
+    return {"status": "ok", "model_loaded": service is not None,
+            "model_version": config.MODEL_VERSION,
+            "database": "disabled" if repo is None else ("ok" if repo.ping() else "unreachable")}
 
 
 @app.post("/predict", response_model=PredictionResponse, tags=["scoring"])
@@ -129,7 +167,7 @@ def samples():
 
 @app.post("/reset", tags=["demo"])
 def reset(request: Request):
-    """Clear scored transactions, rolling-feature history and metrics."""
+    """Clear scored transactions (in memory and in Postgres), rolling-feature history and metrics."""
     svc(request).reset()
     return {"status": "reset"}
 
@@ -213,6 +251,50 @@ def report_file(folder: str, name: str):
     if path is None:
         raise HTTPException(404, "Report not found")
     return FileResponse(path)
+
+
+# ---------------------------------------------------------------- AI explanations (Grok)
+@app.get("/ai/status", tags=["ai"])
+def ai_status(request: Request):
+    """Whether Grok explanations are available (GROK key set in .env)."""
+    return request.app.state.llm.status()
+
+
+@app.post("/ai/explain/{transaction_id}", tags=["ai"])
+def ai_explain(transaction_id: str, request: Request):
+    """Plain-language explanation of one scored transaction: verdict, drivers, action and next steps."""
+    service = svc(request)
+    exp = service.explain(transaction_id, top_n=12)
+    if exp is None:
+        raise HTTPException(404, f"Transaction {transaction_id} not found")
+    scored_at = (service.get(transaction_id) or {}).get("scored_at")
+    text = request.app.state.llm.explain_transaction(exp, scored_at)
+    return {"transaction_id": transaction_id, "model": config.GROK_MODEL, "text": text}
+
+
+@app.post("/ai/insight", tags=["ai"])
+def ai_insight(req: InsightRequest, request: Request):
+    """Plain-language summary of a dashboard page, from the same data the page shows."""
+    service = svc(request)
+    if req.page == "overview":
+        data = overview(request)
+    elif req.page == "analytics":
+        data = {"analytics": service.analytics(), "metrics": service.metrics.snapshot()}
+    elif req.page == "performance":
+        data = service.evaluator.performance(req.threshold)
+    elif req.page == "costs":
+        e = service.engine
+        data = service.evaluator.cost_analysis(
+            e.fp_cost if req.fp_cost is None else req.fp_cost,
+            e.review_cost if req.review_cost is None else req.review_cost,
+            e.min_fn_cost if req.min_fn_cost is None else req.min_fn_cost,
+            e.use_review if req.use_review is None else req.use_review)
+    elif req.page == "explainability":
+        data = service.evaluator.explainability(15, 50)
+    else:
+        data = monitoring(request, req.windows, req.simulate_shift)
+    text = request.app.state.llm.page_insight(req.page, data)
+    return {"page": req.page, "model": config.GROK_MODEL, "text": text}
 
 
 # Serve the JS dashboard at / (API routes above take precedence)

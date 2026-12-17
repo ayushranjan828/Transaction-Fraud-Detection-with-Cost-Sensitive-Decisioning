@@ -7,7 +7,7 @@ Examples (from the repo root):
     python -m monitoring.train_mlflow --log-existing             # version the current models/ bundle
     python -m monitoring.train_mlflow --strategy class_weights   # retrain + log + register
     python -m monitoring.train_mlflow --strategy smote --promote # make this version the champion
-    mlflow ui --backend-store-uri sqlite:///mlflow.db
+    mlflow ui --backend-store-uri "<MLFLOW_TRACKING_URI>"       # Postgres: <DATABASE_URL db>_mlflow
 """
 from __future__ import annotations
 

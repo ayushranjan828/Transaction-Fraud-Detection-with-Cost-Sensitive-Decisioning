@@ -23,7 +23,10 @@ from app.batch_features import TOP_V, build_features, scale_amount  # noqa: E402
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 
 REPORTS_DIR = Path(os.getenv("MONITORING_REPORTS_DIR", ROOT / "monitoring" / "reports"))
-TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{(ROOT / 'mlflow.db').as_posix()}")
+TRACKING_URI = config.MLFLOW_TRACKING_URI   # Postgres (<DATABASE_URL db>_mlflow) or SQLite fallback
+if TRACKING_URI.startswith("postgresql"):
+    from app.db import ensure_database  # noqa: E402
+    ensure_database(TRACKING_URI)          # MLflow creates its tables, but not the database itself
 EXPERIMENT = os.getenv("MLFLOW_EXPERIMENT", "fraud-detection")
 MONITORING_EXPERIMENT = os.getenv("MLFLOW_MONITORING_EXPERIMENT", "fraud-detection-monitoring")
 MODEL_NAME = os.getenv("MLFLOW_MODEL_NAME", "fraud-xgb")

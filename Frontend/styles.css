@@ -656,3 +656,25 @@ code.cmd { display: block; font-family: var(--mono); font-size: 12.5px; backgrou
   .controls .range { width: 100%; }
   .kpis.hero .kpi .value { font-size: 26px; }
 }
+
+/* ---------- AI explanations (Grok) ---------- */
+.ai-page-btn { color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 35%, var(--line-strong)); background: var(--accent-soft); }
+.ai-page-btn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.ai-page-btn svg, .ai-panel h2 svg, .ai-card button svg { fill: currentColor; stroke: none; }
+.ai-panel h2 { display: flex; align-items: center; gap: 6px; }
+.ai-panel h2 svg { width: 16px; height: 16px; color: var(--accent); }
+.ai-panel, .ai-card { border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); }
+.ai-panel { animation: fade .2s ease; }
+.ai-text { color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+.ai-text h4 { margin: 14px 0 4px; font-size: 13px; font-weight: 650; color: var(--ink); }
+.ai-text h4:first-child { margin-top: 0; }
+.ai-text p { margin: 4px 0; }
+.ai-text ul { margin: 4px 0 6px; padding-left: 20px; }
+.ai-text li { margin: 3px 0; }
+.ai-text code { font-family: var(--mono); font-size: 12.5px; background: var(--surface-3); padding: 1px 5px; border-radius: 5px; }
+.ai-text .ai-foot { margin-top: 14px; color: var(--muted); font-size: 11.5px; }
+.ai-loading { display: flex; gap: 6px; padding: 10px 0; }
+.ai-loading i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); opacity: .3; animation: ai-dot 1s infinite ease-in-out; }
+.ai-loading i:nth-child(2) { animation-delay: .15s; }
+.ai-loading i:nth-child(3) { animation-delay: .3s; }
+@keyframes ai-dot { 0%, 100% { opacity: .25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
