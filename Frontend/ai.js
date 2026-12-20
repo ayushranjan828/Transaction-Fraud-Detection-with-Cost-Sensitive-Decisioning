@@ -1,5 +1,5 @@
 // Grok explanations: "Explain with Grok" on an analyzed transaction, "AI insight" on every dashboard page.
-// Hidden unless the API reports a GROK key (GET /ai/status). Uses api, $, esc, state, Pages from app.js / pages.js.
+// Without a GROK key (GET /ai/status) the buttons are dimmed and explain how to enable AI. Uses api, $, esc, state, Pages from app.js / pages.js.
 const AI = (() => {
   let status = { enabled: false };
   const VIEW_PAGE = { overview: "overview", analyzer: "analytics", performance: "performance",
@@ -27,6 +27,11 @@ const AI = (() => {
 
   // `current()` is false once the user has moved on (e.g. analyzed another transaction): drop the stale reply.
   async function run(btn, out, request, current = () => true) {
+    if (!status.enabled) {           // say how to turn AI on instead of failing silently
+      out.hidden = false;
+      out.innerHTML = `<p class="error">${esc(status.reason || "AI explanations are not available.")}</p>`;
+      return;
+    }
     const label = btn.querySelector("span").textContent;
     btn.disabled = true; btn.classList.add("busy");
     btn.querySelector("span").textContent = "Asking Grok…";
@@ -50,7 +55,7 @@ const AI = (() => {
   function onResult(exp) {
     const card = $("ai-card");
     if (!card) return;
-    card.hidden = !status.enabled;
+    card.hidden = false;
     card.dataset.txn = exp.transaction_id;
     $("ai-txn-out").hidden = true;
     $("ai-txn-out").innerHTML = "";
@@ -91,17 +96,25 @@ const AI = (() => {
     }
   }
 
+  // Buttons stay visible when AI is off; they are dimmed and clicking explains how to enable it.
   function applyStatus() {
-    document.querySelectorAll(".ai-page-btn").forEach((b) => (b.hidden = !status.enabled));
-    if (!status.enabled) document.querySelectorAll(".ai-panel").forEach((p) => (p.hidden = true));
+    const off = !status.enabled;
+    document.querySelectorAll(".ai-page-btn, #ai-txn-btn").forEach((b) => {
+      b.classList.toggle("ai-off", off);
+      if (off) b.title = status.reason || "AI explanations are not available";
+    });
     const card = $("ai-card");
-    if (card) card.hidden = !status.enabled || !card.dataset.txn;
+    if (card) card.hidden = !card.dataset.txn;
   }
 
   async function init() {
     addPageButtons();
     $("ai-txn-btn").onclick = explainCurrent;
-    try { status = await api("/ai/status"); } catch { status = { enabled: false }; }
+    try {
+      status = await api("/ai/status");
+    } catch (e) {
+      status = { enabled: false, reason: `Could not check AI status: ${e.message || e}` };
+    }
     applyStatus();
   }
 

@@ -21,6 +21,10 @@ class LLMError(RuntimeError):
     """Grok is not configured or the call failed; the message is safe to show in the UI."""
 
 
+NOT_CONFIGURED = ("AI explanations are off: no xAI API key. Set the GROK environment variable (locally in .env; "
+                  "on Render under the service's Environment tab) and restart / redeploy the service.")
+
+
 SYSTEM = """You are a fraud-operations analyst assistant inside a credit-card fraud detection dashboard.
 The system: an XGBoost model gives each transaction a fraud probability. A cost-sensitive engine then picks
 APPROVE, REVIEW or BLOCK, whichever has the lowest expected cost:
@@ -116,11 +120,12 @@ class GrokClient:
         return bool(self.api_key)
 
     def status(self) -> dict:
-        return {"enabled": self.enabled, "provider": "xAI Grok", "model": self.model if self.enabled else None}
+        return {"enabled": self.enabled, "provider": "xAI Grok", "model": self.model if self.enabled else None,
+                "reason": None if self.enabled else NOT_CONFIGURED}
 
     def chat(self, prompt: str, cache_key: str | None = None) -> str:
         if not self.enabled:
-            raise LLMError("Grok is not configured: add your API key to GROK= in the .env file and restart the API.")
+            raise LLMError(NOT_CONFIGURED)
         if cache_key:
             with self._lock:
                 if cache_key in self._cache:
@@ -134,7 +139,9 @@ class GrokClient:
                 timeout=self.timeout,
             )
         except httpx.HTTPError as exc:
-            raise LLMError(f"Could not reach Grok: {type(exc).__name__}") from exc
+            log.warning("Grok request failed: %s", type(exc).__name__)
+            raise LLMError(f"Could not reach Grok ({type(exc).__name__}). Check outbound network access and "
+                           f"GROK_BASE_URL, or raise GROK_TIMEOUT.") from exc
         if r.status_code != 200:
             try:
                 detail = r.json().get("error") or r.json().get("detail") or r.text
@@ -144,6 +151,7 @@ class GrokClient:
                 detail = detail.get("message") or json.dumps(detail)
             hint = " Check the GROK key." if r.status_code in (401, 403) else (
                 " Check GROK_MODEL." if r.status_code in (400, 404) else "")
+            log.warning("Grok returned %s: %s", r.status_code, str(detail)[:300])
             raise LLMError(f"Grok returned {r.status_code}: {str(detail)[:300]}{hint}")
         try:
             text = r.json()["choices"][0]["message"]["content"].strip()

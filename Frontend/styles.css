@@ -660,6 +660,7 @@ code.cmd { display: block; font-family: var(--mono); font-size: 12.5px; backgrou
 /* ---------- AI explanations (Grok) ---------- */
 .ai-page-btn { color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 35%, var(--line-strong)); background: var(--accent-soft); }
 .ai-page-btn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.ai-off { opacity: .55; }
 .ai-page-btn svg, .ai-panel h2 svg, .ai-card button svg { fill: currentColor; stroke: none; }
 .ai-panel h2 { display: flex; align-items: center; gap: 6px; }
 .ai-panel h2 svg { width: 16px; height: 16px; color: var(--accent); }

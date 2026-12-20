@@ -27,8 +27,10 @@ def grok(client, monkeypatch):
     return sent
 
 
-def test_disabled_without_key(client):
-    assert client.get("/ai/status").json()["enabled"] is False
+def test_disabled_without_key(client, monkeypatch):
+    monkeypatch.setattr(client.app.state.llm, "api_key", "")   # independent of a real key in .env
+    status = client.get("/ai/status").json()
+    assert status["enabled"] is False and "GROK" in status["reason"]
     client.post("/predict", json={"transaction_id": "AI-0", "Time": 100, "Amount": 10})
     r = client.post("/ai/explain/AI-0")
     assert r.status_code == 503 and "GROK" in r.json()["detail"]

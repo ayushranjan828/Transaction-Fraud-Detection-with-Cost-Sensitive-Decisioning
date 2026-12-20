@@ -178,7 +178,7 @@ Every setting can be overridden with an environment variable or with a `.env` fi
 | `WARM_UP_EVALUATION` | `true` | Compute the offline dashboard pages at startup |
 | `DATABASE_URL` | *(empty)* | PostgreSQL URL. If empty, transactions are kept in memory only |
 | `MLFLOW_TRACKING_URI` | `sqlite:///mlflow.db` | MLflow store (or `<db>_mlflow` on the Postgres server) |
-| `GROK` / `GROK_API_KEY` | *(empty)* | xAI key for AI explanations. If empty, the AI buttons are hidden |
+| `GROK` / `GROK_API_KEY` | *(empty)* | xAI key for AI explanations. If empty, the AI buttons explain how to enable them |
 | `GROK_MODEL` | `grok-4-fast-non-reasoning` | LLM model |
 | `CORS_ORIGINS` | `*` | Allowed origins |
 
@@ -286,13 +286,26 @@ Without Compose:
 
 ```bash
 docker build -t fraud-detection .                                   # add --build-arg INSTALL_MLFLOW=true for MLflow
-docker run -p 8000:8000 -v "$PWD/Dataset:/app/Dataset:ro" fraud-detection
+docker run -p 8000:8000 --env-file .env fraud-detection
 ```
 
-- The image contains the API, the dashboard and `models/`. `Dataset/creditcard.csv` is mounted at run time, not copied into the image.
-- Map host port **8000**, because the dashboard calls the API on `localhost:8000`.
+- The image contains the API, the dashboard and `models/`. The dataset is optional: `Dataset/creditcard.csv` is baked in when it exists in the build context; otherwise pass `--build-arg DATASET_URL=<direct link to creditcard.csv>`; with neither, scoring works but replay and the offline dashboard pages report "Dataset not found".
+- The server listens on `$PORT` (default **8000**). Locally, map host port 8000, because a dashboard opened from a static server calls `localhost:8000`.
 - Run **one worker**. The in-memory cache and metrics are per process.
 - Dependencies are pinned in `Backend/requirements-docker.txt` to the versions that pickled the model.
+
+### Deploying on Render
+
+Render builds the `Dockerfile` from the Git repo, so anything gitignored (`.env`, `Dataset/creditcard.csv`) is **not** available there. In the web service's **Environment** tab set:
+
+| Variable | Value |
+|---|---|
+| `GROK` | your xAI API key. **Required for the AI buttons**; without it they show how to enable AI |
+| `DATABASE_URL` | the Render Postgres *Internal Database URL* (`postgres://` URLs are converted automatically) |
+| `DATASET_URL` | optional: a direct download link to `creditcard.csv` (Render passes env vars to the Docker build) |
+| `GROK_MODEL` | optional: override the model if xAI retires the default |
+
+Then **Manual Deploy → Deploy latest commit** (a rebuild is needed for `DATASET_URL`; a restart is enough for `GROK`). Check the logs for `AI explanations enabled` and visit `/ai/status`. Render sets `PORT`; the container uses it automatically. On small instances (512 MB), the offline evaluation of the full dataset may run out of memory: set `WARM_UP_EVALUATION=false` or use a larger instance.
 
 To run the monitoring scripts inside the container:
 

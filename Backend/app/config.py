@@ -63,7 +63,7 @@ def _default_tracking_uri() -> str:
 MLFLOW_TRACKING_URI = _normalize_database_url(os.getenv("MLFLOW_TRACKING_URI", "").strip()) or _default_tracking_uri()
 MLFLOW_MODEL_NAME = os.getenv("MLFLOW_MODEL_NAME", "fraud-xgb")
 
-# Grok (xAI) for plain-language explanations. Empty key -> the AI buttons are hidden.
+# Grok (xAI) for plain-language explanations. Empty key -> AI features are off (the UI says how to enable them).
 GROK_API_KEY = (os.getenv("GROK") or os.getenv("GROK_API_KEY") or "").strip()
 GROK_MODEL = os.getenv("GROK_MODEL", "grok-4-fast-non-reasoning")
 GROK_BASE_URL = os.getenv("GROK_BASE_URL", "https://api.x.ai/v1").rstrip("/")

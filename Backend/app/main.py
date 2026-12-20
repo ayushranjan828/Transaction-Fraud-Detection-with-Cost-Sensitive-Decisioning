@@ -36,6 +36,14 @@ async def lifespan(app: FastAPI):
         app.state.service.evaluator.warm_up()   # score the labelled test period in the background
     app.state.versions_cache = {}
     app.state.llm = GrokClient(config.GROK_API_KEY, config.GROK_MODEL, config.GROK_BASE_URL, config.GROK_TIMEOUT)
+    log = logging.getLogger("uvicorn.error")       # shows up in Render / docker logs
+    if app.state.llm.enabled:
+        log.info("AI explanations enabled (model %s)", config.GROK_MODEL)
+    else:
+        log.warning("AI explanations disabled: the GROK environment variable is empty")
+    if not config.DATASET_PATH.is_file():
+        log.warning("Dataset not found at %s: replay and offline dashboard pages are unavailable",
+                    config.DATASET_PATH)
     yield
 
 
@@ -256,7 +264,7 @@ def report_file(folder: str, name: str):
 # ---------------------------------------------------------------- AI explanations (Grok)
 @app.get("/ai/status", tags=["ai"])
 def ai_status(request: Request):
-    """Whether Grok explanations are available (GROK key set in .env)."""
+    """Whether Grok explanations are available (GROK environment variable set)."""
     return request.app.state.llm.status()
 
 

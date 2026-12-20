@@ -8,7 +8,7 @@ services:
     ports:
       - "8000:8000"          # keep 8000: the dashboard calls the API on this port
     volumes:
-      - ./Dataset:/app/Dataset:ro              # creditcard.csv (not baked into the image)
+      - ./Dataset:/app/Dataset:ro              # creditcard.csv: live copy (also baked in if present at build)
       - reports:/app/monitoring/reports        # drift / performance reports
       - mlflow:/app/data                       # MLflow run artifacts (metadata lives in Postgres)
     environment:
@@ -16,7 +16,7 @@ services:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-Fraud_Detection}
       # MLflow tracking + registry in its own database on the same server (created on startup)
       MLFLOW_TRACKING_URI: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-Fraud_Detection}_mlflow
-      GROK: ${GROK:-}                          # xAI key from .env (AI explanations; empty = off)
+      GROK: ${GROK:-${GROK_API_KEY:-}}         # xAI key from .env (AI explanations; empty = off)
       GROK_MODEL: ${GROK_MODEL:-grok-4-fast-non-reasoning}
       FP_COST: "10"
       REVIEW_COST: "3"
