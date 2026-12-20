@@ -8,7 +8,8 @@ myenv
 **/*.pyc
 .pytest_cache
 Backend/tests
-Dataset
+Dataset/*
+!Dataset/creditcard.csv
 Notebook.ipynb
 *.pdf
 mlflow.db

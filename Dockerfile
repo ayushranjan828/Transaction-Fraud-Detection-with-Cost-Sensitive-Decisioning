@@ -31,6 +31,7 @@ COPY Backend/app ./Backend/app
 COPY Frontend ./Frontend
 COPY models ./models
 COPY monitoring ./monitoring
+COPY Dataset/creditcard.csv ./Dataset/creditcard.csv
 
 # Non-root user; writable dirs for monitoring reports, MLflow DB and the mounted dataset
 RUN useradd --create-home --uid 1000 appuser \

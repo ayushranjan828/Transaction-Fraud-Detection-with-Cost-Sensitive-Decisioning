@@ -31,9 +31,18 @@ DEFAULT_AMOUNT_MEDIAN = float(os.getenv("DEFAULT_AMOUNT_MEDIAN", 22.0))
 
 MAX_STORED_TRANSACTIONS = int(os.getenv("MAX_STORED_TRANSACTIONS", 10_000))   # kept in memory (all rows stay in Postgres)
 
+def _normalize_database_url(url: str) -> str:
+    """Use the psycopg2 driver installed by the Docker image for Render-style URLs."""
+    if url.startswith("postgres://"):
+        return f"postgresql+psycopg2://{url[len('postgres://'):]}"
+    if url.startswith("postgresql://"):
+        return f"postgresql+psycopg2://{url[len('postgresql://'):]}"
+    return url
+
+
 # PostgreSQL for scored transactions, e.g. postgresql+psycopg2://user:pass@host:5432/db.
 # Empty -> transactions are kept in process memory only.
-DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+DATABASE_URL = _normalize_database_url(os.getenv("DATABASE_URL", "").strip())
 
 # Offline evaluation on the labelled test split (dashboard pages: performance, costs, SHAP, monitoring)
 WARM_UP_EVALUATION = os.getenv("WARM_UP_EVALUATION", "true").lower() == "true"   # compute in background at startup
@@ -51,7 +60,7 @@ def _default_tracking_uri() -> str:
     return f"sqlite:///{(ROOT_DIR / 'mlflow.db').as_posix()}"
 
 
-MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI") or _default_tracking_uri()
+MLFLOW_TRACKING_URI = _normalize_database_url(os.getenv("MLFLOW_TRACKING_URI", "").strip()) or _default_tracking_uri()
 MLFLOW_MODEL_NAME = os.getenv("MLFLOW_MODEL_NAME", "fraud-xgb")
 
 # Grok (xAI) for plain-language explanations. Empty key -> the AI buttons are hidden.
