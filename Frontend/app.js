@@ -1,10 +1,13 @@
 // Fraud detection UI - vanilla JS, talks to the FastAPI backend.
-// API base: same origin when served by FastAPI on :8000, otherwise http://localhost:8000.
+// API base: same origin for a deployed FastAPI site; localhost for local static-server development.
 // Override with ?api=http://host:port
 const params = new URLSearchParams(location.search);
+const isLocalHost = ["localhost", "127.0.0.1"].includes(location.hostname);
 const API =
   params.get("api") ||
-  (location.protocol.startsWith("http") && location.port === "8000" ? "" : "http://localhost:8000");
+  (location.protocol.startsWith("http") && (location.port === "8000" || !isLocalHost)
+    ? ""
+    : "http://localhost:8000");
 
 const V_FEATURES = Array.from({ length: 28 }, (_, i) => `V${i + 1}`);
 const ACTIONS = ["APPROVE", "REVIEW", "BLOCK"];
