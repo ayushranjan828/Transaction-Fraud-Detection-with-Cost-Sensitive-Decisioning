@@ -15,6 +15,7 @@ import pandas as pd
 import xgboost as xgb
 
 from . import config
+from .batch_features import read_dataset
 from .db import TransactionRepository
 from .evaluation import OfflineEvaluator, model_file_info
 from .schemas import V_FEATURES
@@ -83,8 +84,9 @@ AMOUNT_BANDS = [0, 10, 50, 100, 250, 1000, float("inf")]
 class TestSet:
     """Lazy loader for the notebook's chronological test split (latest TEST_FRACTION of rows)."""
 
-    def __init__(self, path):
+    def __init__(self, path, shared=None):
         self.path = path
+        self.shared = shared      # callable returning the evaluator's test split, so the CSV is held once
         self._df: pd.DataFrame | None = None
         self._lock = threading.Lock()
 
@@ -95,7 +97,13 @@ class TestSet:
     def frame(self) -> pd.DataFrame:
         with self._lock:
             if self._df is None:
-                df = pd.read_csv(self.path).sort_values("Time", kind="mergesort").reset_index(drop=True)
+                if self.shared is not None:
+                    try:
+                        self._df = self.shared()
+                        return self._df
+                    except Exception:  # evaluation failed: load the test split directly
+                        logging.getLogger(__name__).exception("Shared test split unavailable")
+                df = read_dataset(self.path)
                 self._df = df.iloc[int(len(df) * (1 - config.TEST_FRACTION)):].reset_index(drop=True)
             return self._df
 
@@ -353,6 +361,7 @@ class FraudService:
         self.loaded_at = datetime.now(timezone.utc).isoformat()
         self.model_file = model_file_info(config.MODEL_PATH)
         self.evaluator = OfflineEvaluator(bundle, self.engine, config.DATASET_PATH)
+        self.testset.shared = lambda: self.evaluator.data()["raw_test"]
 
     # ---------- scoring ----------
     def predict(self, txn: dict, source: str = "manual") -> dict:

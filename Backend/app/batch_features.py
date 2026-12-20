@@ -12,6 +12,16 @@ import pandas as pd
 from . import config
 
 TOP_V = ["V17", "V14", "V12", "V10"]
+# V1..V28 as float32 halves the dataset's memory (it must fit a 512 MB instance); XGBoost scores in
+# float32 anyway, so the model sees the same values. Time and Amount stay float64 for exact totals.
+DATASET_DTYPES = {**{f"V{i}": "float32" for i in range(1, 29)}, "Class": "int8"}
+
+
+def read_dataset(path) -> pd.DataFrame:
+    """Labelled creditcard.csv, sorted by Time (stable, as in the notebook)."""
+    df = pd.read_csv(path, dtype=DATASET_DTYPES)
+    df.sort_values("Time", kind="mergesort", inplace=True, ignore_index=True)
+    return df
 
 
 def build_features(df: pd.DataFrame, default_mean: float = config.DEFAULT_AMOUNT_MEDIAN) -> pd.DataFrame:
@@ -46,7 +56,8 @@ def build_features(df: pd.DataFrame, default_mean: float = config.DEFAULT_AMOUNT
     return out
 
 
-def scale_amount(df: pd.DataFrame, scaler) -> pd.DataFrame:
-    df = df.copy()
+def scale_amount(df: pd.DataFrame, scaler, copy: bool = True) -> pd.DataFrame:
+    if copy:
+        df = df.copy()
     df["Amount_scaled"] = np.asarray(scaler.transform(df[["Amount_log"]])).ravel()
     return df

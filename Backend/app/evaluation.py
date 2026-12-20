@@ -26,7 +26,7 @@ from sklearn.metrics import (average_precision_score, brier_score_loss, precisio
                              roc_auc_score, roc_curve)
 
 from . import config
-from .batch_features import build_features, scale_amount
+from .batch_features import build_features, read_dataset, scale_amount
 from .schemas import V_FEATURES
 
 ACTIONS = np.array(["APPROVE", "BLOCK", "REVIEW"])          # same tie-break order as the live engine
@@ -207,16 +207,18 @@ class OfflineEvaluator:
         return vector_decide(p, amount, e.fp_cost, e.review_cost, e.min_fn_cost, e.use_review)
 
     def _compute(self) -> dict:
-        raw = pd.read_csv(self.path).sort_values("Time", kind="mergesort").reset_index(drop=True)
-        feats = scale_amount(build_features(raw), self.scaler)
+        raw = read_dataset(self.path)
+        raw_cols = list(raw.columns)
+        feats = scale_amount(build_features(raw), self.scaler, copy=False)   # build_features already copied
+        del raw                    # feats keeps every raw column: one full-size frame in memory, not two
         p = self._score_frame(feats)
-        y = raw["Class"].to_numpy(int)
-        amount = raw["Amount"].to_numpy(float)
-        split = int(len(raw) * (1 - config.TEST_FRACTION))
+        y = feats["Class"].to_numpy(int)
+        amount = feats["Amount"].to_numpy(float)
+        split = int(len(feats) * (1 - config.TEST_FRACTION))
         rng = np.random.default_rng(42)
 
         # Whole-dataset statistics
-        hour = ((raw["Time"] // 3600) % 24).astype(int).to_numpy()
+        hour = ((feats["Time"] // 3600) % 24).astype(int).to_numpy()
         hourly = [{"hour": h, "transactions": int((hour == h).sum()), "frauds": int(y[hour == h].sum())}
                   for h in range(24)]
         edges = np.concatenate([[0], np.logspace(0, np.log10(max(amount.max(), 10) + 1), 30)])
@@ -224,13 +226,13 @@ class OfflineEvaluator:
                        "genuine": np.histogram(amount[y == 0], edges)[0].tolist(),
                        "fraud": np.histogram(amount[y == 1], edges)[0].tolist()}
         summary = {
-            "rows": len(raw), "frauds": int(y.sum()), "fraud_rate": float(y.mean()),
+            "rows": len(feats), "frauds": int(y.sum()), "fraud_rate": float(y.mean()),
             "total_amount": float(amount.sum()), "fraud_amount": float(amount[y == 1].sum()),
             "median_amount": float(np.median(amount)),
             "median_fraud_amount": float(np.median(amount[y == 1])),
-            "hours_covered": float(raw["Time"].max() / 3600),
+            "hours_covered": float(feats["Time"].max() / 3600),
             "train_rows": split, "train_frauds": int(y[:split].sum()),
-            "test_rows": len(raw) - split, "test_frauds": int(y[split:].sum()),
+            "test_rows": len(feats) - split, "test_frauds": int(y[split:].sum()),
         }
 
         # Test period, scored and decided by the cost-sensitive engine
@@ -244,6 +246,8 @@ class OfflineEvaluator:
         ref_feats = feats.iloc[ref_idx].copy()
         ref_feats["fraud_probability"] = p[ref_idx]
         ref_feats["decision"] = self._decide(p[ref_idx], amount[ref_idx])
+        raw_test = feats.iloc[split:][raw_cols].reset_index(drop=True)   # replay / sampling / drift shift
+        del feats
 
         # TreeSHAP on every test fraud + a random sample of genuine test transactions
         yt = y[split:]
@@ -265,7 +269,7 @@ class OfflineEvaluator:
 
         return {
             "summary": summary, "hourly": hourly, "amount_hist": amount_hist,
-            "raw_test": raw.iloc[split:].reset_index(drop=True),
+            "raw_test": raw_test,
             "test": test_feats.reset_index(drop=True),
             "ref": ref_feats.reset_index(drop=True),
             "y": yt, "p": p[split:], "amount": amount[split:],
